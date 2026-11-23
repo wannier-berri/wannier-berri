@@ -214,13 +214,6 @@ class DerOrbitalMoment(Tabulator):
         super().__init__(frml.Dermorb, constant_factor=factor_morb_evA2_to_muB, **kwargs)
 
 
-class DerOrbitalMoment_test(Tabulator):
-    r""" Derivative of orbital moment :math:`\partial_a m_{orb}` in units of Bohr magneton*angstrom"""
-
-    def __init__(self, **kwargs):
-        super().__init__(frml.DerMorb_test, constant_factor=factor_morb_evA2_to_muB, **kwargs)
-
-
 class Der2OrbitalMoment(Tabulator):
 
     r""" Second derivative of orbital moment :math:`\partial_a\partial_b m_{orb}` in units of Bohr magneton*angstrom^2"""
