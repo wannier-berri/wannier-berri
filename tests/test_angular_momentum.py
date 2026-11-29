@@ -197,3 +197,55 @@ def test_oam():
         print(f"K-point {ik}: {np.linalg.norm(data)}")
     system = SystemSOC.from_wannierdata(wandata, LL=True)
     print(system.system_down.get_R_mat('LL'))
+
+
+def _fake_bandstructure(P):
+    """Minimal stand-in for irrep's BandStructure: one k point with PAW projections P (nbands, nproj)."""
+    from types import SimpleNamespace
+    return SimpleNamespace(spinor=False, num_k=1, num_bands=P.shape[0], kpoints=[None],
+                           kpoints_paw=[SimpleNamespace(proj=P)])
+
+
+# two GPAW-like setups: l_j and n_j (n < 0: unbound partial wave)
+PAW_SETUPS = [([0, 0, 1, 1, 2, 2], [4, 4, 4, -1, 3, -1]),
+              ([0, 1, 1, 2], [3, 3, -1, -1])]
+
+
+def _random_projections(nbands=4, seed=0):
+    rng = np.random.default_rng(seed)
+    nproj = sum(2 * l + 1 for l_j, _ in PAW_SETUPS for l in l_j)
+    return rng.normal(size=(nbands, nproj)) + 1j * rng.normal(size=(nbands, nproj))
+
+
+def test_oam_block_index_matches_gpaw_orbmag():
+    """OAM.from_bandstructure with paw_setups (default) against GPAW's own one-centre orbital moment
+    (gpaw.new.orbmag.calculate_orbmag_from_density: bound partial waves only, weight 1), band by band."""
+    orbmag = pytest.importorskip("gpaw.new.orbmag")
+    from wannierberri.w90files.oam import OAM
+    P = _random_projections()
+    oam = OAM.from_bandstructure(_fake_bandstructure(P), paw_setups=[(l, n, None) for l, n in PAW_SETUPS])
+    offsets = np.cumsum([0] + [sum(2 * l + 1 for l in l_j) for l_j, _ in PAW_SETUPS])
+    for ib in range(P.shape[0]):
+        D_asii = {}
+        for a, (s, e) in enumerate(zip(offsets[:-1], offsets[1:])):
+            D = np.zeros((4, e - s, e - s), complex)
+            D[0] = np.outer(P[ib, s:e].conj(), P[ib, s:e])
+            D_asii[a] = D
+        ref = orbmag.calculate_orbmag_from_density(D_asii, [n for _, n in PAW_SETUPS], [l for l, _ in PAW_SETUPS]).sum(0)
+        assert oam.data[0][ib, ib].real == pytest.approx(ref, abs=1e-12)
+
+
+def test_oam_paw_overlap():
+    """paw_overlap=True: with S = identity the cross terms vanish and every partial wave (bound or not) has weight 1,
+    i.e. the plain l_list result; a non-trivial S changes the result (control)."""
+    from wannierberri.w90files.oam import OAM
+    P = _random_projections(seed=1)
+    bs = _fake_bandstructure(P)
+    eye = [(l, n, np.eye(len(l))) for l, n in PAW_SETUPS]
+    with_S = OAM.from_bandstructure(bs, paw_setups=eye, paw_overlap=True).data[0]
+    plain = OAM.from_bandstructure(bs, l_list=[l for l_j, _ in PAW_SETUPS for l in l_j]).data[0]
+    assert with_S == pytest.approx(plain, abs=1e-12)
+    rng = np.random.default_rng(2)
+    full = [(l, n, (lambda A: A @ A.T)(rng.normal(size=(len(l), len(l))))) for l, n in PAW_SETUPS]
+    other = OAM.from_bandstructure(bs, paw_setups=full, paw_overlap=True).data[0]
+    assert np.abs(other - plain).max() > 1e-3
