@@ -30,6 +30,8 @@ class Data_K_soc(Data_K_R):
         #     soc_r_dk = self.rvec.apply_expdK(system.get_R_mat('Ham_SOC'))
         #     self.set_R_mat('soc', soc_r_dk)
 
+
+
     @cached_property
     def HH_K(self):
         """
@@ -55,10 +57,13 @@ class Data_K_soc(Data_K_R):
             Xbar = np.zeros(shape, dtype=complex)
             for i, datak in enumerate([self.data_K_up, self.data_K_down]):
                 Xbar[:, i::2, i::2] = datak.get_k_mat(name, hermitian=hermitian, der=der)
-            if name == "Ham" and self.has_soc:
-                Xbar += self.Hsoc(der=der)
-        return self._rotate(Xbar, select_WF=select_WF)
+            if name == "Ham":
+                if self.has_soc:
+                    Xbar += self.Hsoc(der=der)
+                if der == 0:
+                    Xbar = self.add_HH_Zeemann(Xbar)
 
+        return self._rotate(Xbar, select_WF=select_WF)
 
     def Hsoc(self, der=0):
         pauli_rotated = self.system.pauli_rotated
@@ -76,7 +81,11 @@ class Data_K_soc(Data_K_R):
         for i in range(2):
             for j in range(2):
                 soc_k[:, i::2, j::2] = cached_einsum("rmnc...,c->rmn...", dVsoc[i][j], pauli_rotated[i, j, :])
-        return soc_k * self.system.alpha_soc
+        Hsoc = soc_k * self.system.alpha_soc
+        B = self.system.Zeemann_B
+        if B is not None:
+            Hsoc += self.SS_W(der=der) @ B
+        return Hsoc
 
     def SS_W(self, der=0):
         # Spin operator
