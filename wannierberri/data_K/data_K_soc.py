@@ -57,11 +57,8 @@ class Data_K_soc(Data_K_R):
             Xbar = np.zeros(shape, dtype=complex)
             for i, datak in enumerate([self.data_K_up, self.data_K_down]):
                 Xbar[:, i::2, i::2] = datak.get_k_mat(name, hermitian=hermitian, der=der)
-            if name == "Ham":
-                if self.has_soc:
-                    Xbar += self.Hsoc(der=der)
-                if der == 0:
-                    Xbar = self.add_HH_Zeemann(Xbar)
+            if name == "Ham" and self.has_soc:
+                Xbar += self.Hsoc(der=der)
 
         return self._rotate(Xbar, select_WF=select_WF)
 
