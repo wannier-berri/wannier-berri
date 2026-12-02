@@ -336,7 +336,7 @@ class PointGroup:
     def symmetrize(self, result):
         return sum(result.transform(s) for s in self.symmetries) / self.size
 
-    def gen_symmetric_tensor(self, rank, TRodd, Iodd):
+    def gen_symmetric_tensor(self, rank, TRodd=None, Iodd=None, transformTR=None, transformInv=None):
         r"""generates a random tensor, which respects the given symmetry pointgroup. May be used to get an idea, what components of the tensr are allowed by the symmetry.
 
         Parameters
@@ -353,13 +353,17 @@ class PointGroup:
         `numpy.array(float)`
              :math:`3 \times 3\times \ldots` array respecting the symmetry
         """
-        transform_TR = transform_odd if TRodd else transform_ident
-        transform_I = transform_odd if Iodd else transform_ident
-        A = self.symmetrize_tensor(np.random.random((3,) * rank), transformTR=transform_TR, transformInv=transform_I)
+        if transformTR is None:
+            assert TRodd is not None, "either transformTR or TRodd should be provided"
+            transformTR = transform_odd if TRodd else transform_ident
+        if transformInv is None:
+            assert Iodd is not None, "either transformInv or Iodd should be provided"
+            transformInv = transform_odd if Iodd else transform_ident
+        A = self.symmetrize_tensor(np.random.random((3,) * rank), transformTR=transformTR, transformInv=transformInv)
         A[abs(A) < 1e-14] = 0
         return A
 
-    def get_symmetric_components(self, rank, TRodd, Iodd):
+    def get_symmetric_components(self, rank, TRodd=None, Iodd=None, transformTR=None, transformInv=None):
         r"""writes which components of a tensor nonzero, and which are equal (or opposite)
 
         Parameters
@@ -377,7 +381,7 @@ class PointGroup:
             list of eualities, e.g. ['0=xxy=xxz=...', 'xxx=-xyy=-yxy=-yyx', 'xyz=-yxz', 'xzy=-yzx', 'zxy=-zyx']
         """
         assert rank >= 0
-        A = self.gen_symmetric_tensor(rank, TRodd, Iodd)
+        A = self.gen_symmetric_tensor(rank, TRodd=TRodd, Iodd=Iodd, transformTR=transformTR, transformInv=transformInv)
         indices = [()]
         indices_xyz = [""]
         for i in range(A.ndim):
@@ -462,6 +466,7 @@ class Transform:
         return f"Transform(factor={self.factor}, conj={self.conj}, transpose_axes={self.transpose_axes}"
 
     def __call__(self, res):
+        " Does in-place transform - this is important!"
         if self.transpose_axes is not None:
             dim0 = res.ndim - len(self.transpose_axes)
             trans = tuple(i for i in range(dim0)) + tuple(dim0 + a for a in self.transpose_axes)
