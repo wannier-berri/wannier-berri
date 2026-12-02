@@ -8,6 +8,7 @@ from ..symmetry.point_symmetry import PointGroup
 from ..utility import cached_einsum
 from ..fourier.rvectors import Rvectors
 from ..w90files.soc import SOC
+from ..factors import factor_spin
 
 from .system_R import System_R
 import logging
@@ -78,6 +79,8 @@ class SystemSOC(System_R):
             self.set_cell(**cell)
         else:
             self.cell = None
+        self.Zeemann_B = None
+
 
     def swap_spin_channels(self):
         if self.nspin == 1:
@@ -129,6 +132,11 @@ class SystemSOC(System_R):
     @cached_property
     def essential_properties(self):
         return super().essential_properties + ['cell']
+
+    def add_Zeeman_spin(self, B):
+        "B is in Tesla"
+        self.Zeemann_B = np.array(B) * factor_spin
+
 
     def to_npz(self, path, extra_properties=(), exclude_properties=(), R_matrices=None,
                overwrite=True, compressed=True):
@@ -401,6 +409,8 @@ class SystemSOC(System_R):
                 matrix[rvectors_map_list[0], ::2, ::2] += self.system_up.get_R_mat(key)
                 matrix[rvectors_map_list[1], 1::2, 1::2] += self.system_down.get_R_mat(key)
             system_R.set_R_mat(key, matrix)
+        if self.Zeemann_B is not None:
+            system_R.set_R_mat('Ham', system_R.get_R_mat('SS') @ self.Zeemann_B, add=True)
 
         def interleave(a, b):
             res = []
