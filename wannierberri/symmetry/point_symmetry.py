@@ -117,6 +117,12 @@ class PointSymmetry:
             transformInv(res)
         return res
 
+    def transform_mag_field(self, res):
+        return self.transform_tensor(res, rank=1, transformTR=transform_odd, transformInv=transform_ident)
+
+    def preserves_mag_field(self, B):
+        return np.allclose(self.transform_mag_field(B), B, atol=1e-7)
+
 
 class Rotation(PointSymmetry):
     r""" n-fold rotation around the ``axis``
@@ -290,6 +296,11 @@ class PointGroup:
                 assert self.check_basis_symmetry(self.real_lattice), "real_lattice is not symmetric" + msg_not_symmetric
             if real_lattice is not None:
                 assert self.check_basis_symmetry(self.recip_lattice), "recip_lattice is not symmetric" + msg_not_symmetric
+
+    def get_subgroup_preserving_mag_field(self, B):
+        """returns a subgroup of the pointgroup, which preserves the magnetic field B"""
+        return PointGroup(generator_list=[s for s in self.symmetries if s.preserves_mag_field(B)],
+                          real_lattice=self.real_lattice)
 
     def _symm_dict_prefix(self, i):
         return f'symm{i}_'

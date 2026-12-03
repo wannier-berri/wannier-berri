@@ -7,7 +7,7 @@ import os
 def test_finite_field(system_Fe_W90):
     B_tesla = np.array([0.123, 0.456, 0.789]) * 100
     system = deepcopy(system_Fe_W90)
-    system.add_Zeeman_spin(B=B_tesla)
+    system.set_Zeeman_spin(B=B_tesla)
     H_Z = system.get_R_mat('Ham')
     fname = "Fe_W90_Ham_with_B.npy"
     np.save(os.path.join(OUTPUT_DIR, fname), H_Z)
@@ -26,8 +26,8 @@ def test_finite_B_soc(system_Fe_gpaw_soc_angle, system_Fe_gpaw_soc_angle_R):
     system_R2 = system_soc.get_system_R()
     assert np.allclose(system_R2.get_R_mat('Ham'), system_R.get_R_mat('Ham'), atol=1e-8), "Hamiltonian without B field does not match between system_R and system_soc.get_system_R()"
 
-    system_R.add_Zeeman_spin(B=B_tesla)
-    system_soc.add_Zeeman_spin(B=B_tesla)
+    system_R.set_Zeeman_spin(B=B_tesla)
+    system_soc.set_Zeeman_spin(B=B_tesla)
     system_R2 = system_soc.get_system_R()
     Hold = system_R.get_R_mat('Ham')
     Hnew = system_R2.get_R_mat('Ham')

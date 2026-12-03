@@ -133,9 +133,10 @@ class SystemSOC(System_R):
     def essential_properties(self):
         return super().essential_properties + ['cell']
 
-    def add_Zeeman_spin(self, B):
+    def set_Zeeman_spin(self, B):
         "B is in Tesla"
         self.Zeemann_B = np.array(B) * factor_spin
+        self.pointgroup = self.pointgroup.get_subgroup_preserving_mag_field(np.array(B))
 
 
     def to_npz(self, path, extra_properties=(), exclude_properties=(), R_matrices=None,
