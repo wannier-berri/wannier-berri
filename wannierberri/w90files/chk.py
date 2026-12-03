@@ -441,7 +441,7 @@ class CheckPoint(SavableNPZ):
                    for ib in range(bkvec.NNB))
 
 
-    def get_wannier_centers(self, bkvec, mmn, spreads=False):
+    def get_wannier_centers(self, bkvec, mmn, spreads=False, wcc_old=None):
         """
         calculate wannier centers  with the Marzarri-Vanderbilt translational invariant formula
         and optionally the spreads
@@ -460,23 +460,29 @@ class CheckPoint(SavableNPZ):
         np.ndarray(shape=(n_wann,), dtype=float)
             the wannier spreads (in Angstrom^2) (if spreads=True)
         """
-        wcc = np.zeros((self.num_wann, 3), dtype=float)
+        dwcc = np.zeros((self.num_wann, 3), dtype=float)
+
+        if wcc_old is None:
+            wcc_old = self.wannier_centers_cart
+
+        wcc_bk_phase = np.exp(1j * wcc_old.dot(bkvec.bk_cart.T))
+
         if spreads:
             r2 = np.zeros(self.num_wann, dtype=float)
         for ik in range(mmn.NK):
             for ib in range(bkvec.NNB):
                 iknb = bkvec.neighbours[ik][ib]
                 mmn_loc = self.wannier_gauge(mmn.data[ik][ib], ik, iknb)
-                mmn_loc = mmn_loc.diagonal()
+                mmn_loc = mmn_loc.diagonal() * wcc_bk_phase[:, ib]
                 log_loc = np.angle(mmn_loc)
-                wcc += -log_loc[:, None] * bkvec.wk[ib] * bkvec.bk_cart[ib][None, :]
+                dwcc += -log_loc[:, None] * bkvec.wk[ib] * bkvec.bk_cart[ib][None, :]
                 if spreads:
                     r2 += (1 - np.abs(mmn_loc) ** 2 + log_loc ** 2) * bkvec.wk[ib]
-        wcc /= mmn.NK
+        dwcc /= mmn.NK
         if spreads:
-            return wcc, r2 / mmn.NK - np.sum(wcc**2, axis=1)
+            return dwcc + wcc_old, r2 / mmn.NK - np.sum(dwcc**2, axis=1)
         else:
-            return wcc
+            return dwcc + wcc_old
 
 
     def get_CCOOGG_ib(self, bkvec, uhu, kptirr, weights_k, ib1, ib2, antisym=True):
