@@ -305,16 +305,11 @@ def wannierise(wandata,
     # Store the actual outer window for EPW export; irreducible-only output is unsupported.
     wandata.chk.lwindow = None if irreducible else selected_bands[symmetrizer.kpt2kptirr].copy()
     if not irreducible:
-        wcc_chk, spreads_chk = wandata.chk.get_wannier_centers(wandata.bkvec, wandata.mmn, spreads=True)  # ,
-        #   wcc_old = wcc_start_red @ wandata.chk.real_lattice)
+        wcc_chk, spreads_chk = wandata.chk.get_wannier_centers(wandata.bkvec, wandata.mmn, spreads=True)
         print_centers_and_spreads(wcc=wcc_chk, spreads=spreads_chk, comment="Final state (from chk)", wannier_names=wannier_names)
         if not np.allclose(wcc, wcc_chk, atol=1e-6):
             logger.warning("The Wannier centers from the chk file and the Wannier centers from the wannierizer are not the same. diff = %s", np.abs(wcc - wcc_chk).max())
 
-    # if not np.allclose(wcc, wcc_chk, atol=1e-4):
-    #     logger.warning(f"The Wannier centers from the chk file and the Wannier centers from the wannierizer are not the same. diff = {np.abs(wcc - wcc_chk).max()}")
-    # if not np.allclose(spreads, spreads_chk, atol=1e-4):
-    #         logger.warning("The Wannier spreads from the chk file and the Wannier spreads from the wannierizer are not the same. diff = %s", np.abs(spreads - spreads_chk).max())
 
 
     wandata.wannierised = True
