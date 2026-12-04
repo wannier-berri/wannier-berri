@@ -90,6 +90,10 @@ def test_wannierise(outer_window, starting_wcc):
     )
     wannier_centers = wandata.chk.wannier_centers_cart
     wannier_spreads = wandata.chk.wannier_spreads
+    wannier_centers_chk, spreads_chk = wandata.chk.get_wannier_centers(wandata.bkvec, wandata.mmn, spreads=True)
+    assert wannier_centers == approx(wannier_centers_chk, abs=1e-6)
+    assert wannier_spreads == approx(spreads_chk, abs=1e-6)
+
     wannier_spreads_mean = np.mean(wannier_spreads)
     assert wannier_spreads == approx(wannier_spreads_mean, abs=1e-9)
     assert wannier_spreads == approx(0.39864755, abs=1e-5)
