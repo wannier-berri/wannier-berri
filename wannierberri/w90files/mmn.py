@@ -1,5 +1,7 @@
 from collections import defaultdict
 import functools
+from itertools import islice
+import multiprocessing
 import numpy as np
 
 from .w90file import W90_file, auto_kptirr, check_shape
@@ -73,6 +75,8 @@ class MMN(W90_file):
             Re(M_mn)  Im(M_mn)
 
         where the first band index `m` runs faster than the second index `n`.
+        The file is read one k-point at a time, and the text of the NNB blocks
+        of a k-point is converted to numbers in parallel.
 
         The whole file is always converted to numbers. If `selected_kpoints`
         is given, the other k-points are dropped after reading.
@@ -84,8 +88,9 @@ class MMN(W90_file):
         bkvec : `~wannierberri.w90files.BKVectors`
             the b-vectors, used to bring the neighbours of each k-point to the same order
         npar : int
-            not used: the file is read in serial, whatever the value (including 0).
-            Kept only for backward compatibility
+            the number of parallel processes that convert the text to numbers.
+            If 0, the conversion is done in the main process.
+            If None, the number of CPUs is used
         selected_kpoints : list of int
             the k-points to keep. If None, all k-points are kept
 
@@ -93,9 +98,18 @@ class MMN(W90_file):
         -------
         MMN
         """
+        if npar is None:
+            npar = multiprocessing.cpu_count()
+
         with open(seedname + ".mmn", "r") as f_mmn_in:
             f_mmn_in.readline()  # the comment line
             NB, NK, NNB = (int(x) for x in f_mmn_in.readline().split())
+
+            if npar > 0:
+                pool = multiprocessing.Pool(npar)
+                convert_blocks = pool.map
+            else:
+                convert_blocks = map
 
             data = {}
             neighbours = {}
@@ -105,16 +119,22 @@ class MMN(W90_file):
                 neighbours[ik] = np.zeros(NNB, dtype=int)
                 G[ik] = np.zeros((NNB, 3), dtype=int)
 
+                lines = []
                 for ib in range(NNB):
                     header = np.array(f_mmn_in.readline().split(), dtype=int)
                     assert header.shape == (5,), f"wrong header of a block for k-point {ik} : {header}"
                     assert header[0] == ik + 1, f"expected a block of k-point {ik + 1}, found k-point {header[0]}"
                     neighbours[ik][ib] = header[1] - 1
                     G[ik][ib] = header[2:]
+                    lines.append(list(islice(f_mmn_in, NB * NB)))
 
-                    real_imag = np.loadtxt(f_mmn_in, max_rows=NB * NB, ndmin=2)
+                for ib, real_imag in enumerate(convert_blocks(np.loadtxt, lines)):
                     overlaps = real_imag.view(complex)
                     data[ik][ib] = overlaps.reshape(NB, NB).T
+
+            if npar > 0:
+                pool.close()
+                pool.join()
 
         # TODO : do text conversion only for selected kpoints
         if selected_kpoints is not None:

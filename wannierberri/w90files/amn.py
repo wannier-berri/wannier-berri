@@ -1,4 +1,7 @@
 from datetime import datetime
+import functools
+from itertools import islice
+import multiprocessing
 import numpy as np
 from ..symmetry.projections import ProjectionsSet
 
@@ -76,28 +79,47 @@ class AMN(W90_file):
         where the band index `ib` runs fastest, then the index of the Wannier
         function `iw`, and the k-point `ik` runs slowest. So, the lines of one
         k-point go together, and the file is read one k-point at a time.
+        The text of different k-points is converted to numbers in parallel.
 
         Parameters
         ----------
         seedname : str
             the prefix of the file (including relative/absolute path, but not including the extension `.amn`)
         npar : int
-            not used (the file is read in serial). Kept only for backward compatibility
+            the number of parallel processes that convert the text to numbers.
+            If 0, the conversion is done in the main process.
+            If None, the number of CPUs is used
 
         Returns
         -------
         AMN
         """
+        if npar is None:
+            npar = multiprocessing.cpu_count()
+
         with open(seedname + ".amn", "r") as f_amn_in:
             comment = f_amn_in.readline().strip()
             logger.debug("reading %s.amn: %s", seedname, comment)
             NB, NK, NW = (int(x) for x in f_amn_in.readline().split())
 
+            # a generator: the lines of a k-point are taken from the file only when they are needed
+            lines = (list(islice(f_amn_in, NW * NB)) for ik in range(NK))
+            convert_kpoint = functools.partial(np.loadtxt, usecols=(3, 4))
+
+            if npar > 0:
+                pool = multiprocessing.Pool(npar)
+                converted = pool.imap(convert_kpoint, lines)
+            else:
+                converted = map(convert_kpoint, lines)
+
             data = {}
-            for ik in range(NK):
-                real_imag = np.loadtxt(f_amn_in, usecols=(3, 4), max_rows=NW * NB, ndmin=2)
+            for ik, real_imag in enumerate(converted):
                 projections = real_imag.view(complex)
                 data[ik] = np.ascontiguousarray(projections.reshape(NW, NB).T)
+
+            if npar > 0:
+                pool.close()
+                pool.join()
 
         return AMN(data=data, NK=NK)
 
