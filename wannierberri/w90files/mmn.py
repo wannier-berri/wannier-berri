@@ -1,10 +1,7 @@
 from collections import defaultdict
 import functools
-from itertools import islice
-import multiprocessing
 import numpy as np
 
-from .utility import convert
 from .w90file import W90_file, auto_kptirr, check_shape
 from .io import sparselist_to_dict
 from ..utility import cached_einsum
@@ -17,21 +14,30 @@ class MMN(W90_file):
     class to store overlaps between Bloch functions at neighbouring k-points
     the MMN file of wannier90
 
-    MMN.data[ik, ib, m, n] = <u_{m,k}|u_{n,k+b}>
+    MMN.data[ik][ib, m, n] = <u_{m,k}|u_{n,k+b}>
 
     Parameters
     ----------
-    seedname : str
-        the prefix of the file (including relative/absolute path, but not including the extension  `.mmn`)
+    data : dict(int, np.ndarray(shape=(NNB, NB, NB), dtype=complex))
+        the overlap matrix elements, one array for each k-point (see Attributes)
+    bk_reorder : dict(int, list of int)
+        the order in which the neighbours were stored in the file (see Attributes)
+    NK : int
+        the total number of k-points (including those which are not stored)
 
     Attributes
     ----------
-    data : np.ndarray(shape=(NK, NNB, NB, NB), dtype=complex)
-        the overlap matrix elements between the Wavefunctions at neighbouring k-points
-    neighbours : np.ndarray(shape=(NK, NNB), dtype=int)
-        the indices of the neighbouring k-points
-    G : np.ndarray(shape=(NK, NNB, 3), dtype=int)
-        the reciprocal lattice vectors connecting the k-points
+    data : dict(int, np.ndarray(shape=(NNB, NB, NB), dtype=complex))
+        the overlap matrix elements between the Wavefunctions at neighbouring k-points.
+        The key is the index of the k-point. Each k-point has its own array,
+        and only the selected k-points are present.
+        The neighbours `ib` are ordered as in the `BKVectors` object.
+    bk_reorder : dict(int, list of int)
+        for each k-point, `bk_reorder[ik][ib]` is the position in the file
+        of the neighbour that is stored here as number `ib`.
+        (the same order should be applied to the other files, e.g. `.uHu`)
+    NK, NNB, NB : int
+        the number of k-points, of neighbours of each k-point, and of bands
     """
 
     npz_tags = ["NK"]
@@ -41,61 +47,82 @@ class MMN(W90_file):
     def __init__(self, data, bk_reorder=None, NK=None):
         super().__init__(data=data, NK=NK)
         shape = check_shape(self.data)
-        assert len(shape) == 3, f"MMN data should have 4 dimensions, got {len(shape)}"
+        assert len(shape) == 3, f"MMN data of one k-point should have 3 dimensions (NNB, NB, NB), got {len(shape)}"
         assert shape[1] == shape[2], f"MMN data should have NB x NB shape, got {shape[1]} x {shape[2]}"
         self.NNB = shape[0]
+        self.NB = shape[1]
+
         if bk_reorder is None:
             bk_reorder = {ik: np.arange(self.NNB) for ik in self.data.keys()}
-        bk_reorder = sparselist_to_dict(bk_reorder)
-        self.NB = shape[1]
-        if bk_reorder is None:
-            bk_reorder = sparselist_to_dict([np.arange(self.NNB, dtype=int) for _ in range(self.NK)])
-        self.bk_reorder = bk_reorder
+        self.bk_reorder = sparselist_to_dict(bk_reorder)
 
     @classmethod
     def from_w90_file(cls, seedname, bkvec, npar=None, selected_kpoints=None):
-        if npar is None:
-            npar = multiprocessing.cpu_count()
-        f_mmn_in = open(seedname + ".mmn", "r")
-        f_mmn_in.readline()
-        NB, NK, NNB = np.array(f_mmn_in.readline().split(), dtype=int)
-        if selected_kpoints is None:
-            selected_kpoints = np.arange(NK)
-        block = 1 + NB * NB
-        data = []
-        headstring = []
-        mult = 4
+        """
+        Read the `.mmn` file of wannier90.
 
-        # TODO: FIXME: npar = 0 does not work
-        if npar > 0:
-            pool = multiprocessing.Pool(npar)
+        After two header lines, the file holds NK * NNB blocks, one for each
+        pair of a k-point and its neighbour. The NNB blocks of one k-point go
+        together. Each block is a header line
+
+            ik  ik2  G1  G2  G3
+
+        (k-point, its neighbour, and the reciprocal lattice vector G; the
+        k-points are counted from 1), followed by NB * NB lines
+
+            Re(M_mn)  Im(M_mn)
+
+        where the first band index `m` runs faster than the second index `n`.
+
+        The whole file is always converted to numbers. If `selected_kpoints`
+        is given, the other k-points are dropped after reading.
+
+        Parameters
+        ----------
+        seedname : str
+            the prefix of the file (including relative/absolute path, but not including the extension `.mmn`)
+        bkvec : `~wannierberri.w90files.BKVectors`
+            the b-vectors, used to bring the neighbours of each k-point to the same order
+        npar : int
+            not used: the file is read in serial, whatever the value (including 0).
+            Kept only for backward compatibility
+        selected_kpoints : list of int
+            the k-points to keep. If None, all k-points are kept
+
+        Returns
+        -------
+        MMN
+        """
+        with open(seedname + ".mmn", "r") as f_mmn_in:
+            f_mmn_in.readline()  # the comment line
+            NB, NK, NNB = (int(x) for x in f_mmn_in.readline().split())
+
+            data = {}
+            neighbours = {}
+            G = {}
+            for ik in range(NK):
+                data[ik] = np.zeros((NNB, NB, NB), dtype=complex)
+                neighbours[ik] = np.zeros(NNB, dtype=int)
+                G[ik] = np.zeros((NNB, 3), dtype=int)
+
+                for ib in range(NNB):
+                    header = np.array(f_mmn_in.readline().split(), dtype=int)
+                    assert header.shape == (5,), f"wrong header of a block for k-point {ik} : {header}"
+                    assert header[0] == ik + 1, f"expected a block of k-point {ik + 1}, found k-point {header[0]}"
+                    neighbours[ik][ib] = header[1] - 1
+                    G[ik][ib] = header[2:]
+
+                    real_imag = np.loadtxt(f_mmn_in, max_rows=NB * NB, ndmin=2)
+                    overlaps = real_imag.view(complex)
+                    data[ik][ib] = overlaps.reshape(NB, NB).T
+
         # TODO : do text conversion only for selected kpoints
-        for j in range(0, NNB * NK, max(npar * mult, 1)):
-            x = list(islice(f_mmn_in, int(block * npar * mult)))
-            if len(x) == 0:
-                break
-            headstring += x[::block]
-            y = [x[i * block + 1:(i + 1) * block] for i in range(npar * mult) if (i + 1) * block <= len(x)]
-            if npar > 0:
-                data += pool.map(convert, y)
-            else:
-                data += [convert(z) for z in y]
+        if selected_kpoints is not None:
+            data = {ik: data[ik] for ik in selected_kpoints}
 
-        if npar > 0:
-            pool.close()
-            pool.join()
-        f_mmn_in.close()
-        data = [d[:, 0] + 1j * d[:, 1] for d in data]
-        data = np.array(data).reshape(NK, NNB, NB, NB).transpose((0, 1, 3, 2))
-        data = {ik: data[ik] for ik in selected_kpoints}
-        headstring = np.array([s.split() for s in headstring], dtype=int).reshape(NK, NNB, 5)
-        assert np.all(headstring[:, :, 0] - 1 == np.arange(NK)[:, None])
-        neighbours = headstring[:, :, 1] - 1
-        G = headstring[:, :, 2:]
-        bk_reorder = [None for _ in range(NK)]
-        for ik in selected_kpoints:
+        bk_reorder = {}
+        for ik in data:
             bk_reorder[ik] = bkvec.reorder_bk_vectors(ik, neighbours[ik], G[ik], data[ik])
-
 
         return MMN(data=data,
                    bk_reorder=bk_reorder,
