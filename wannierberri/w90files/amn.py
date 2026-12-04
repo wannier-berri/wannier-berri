@@ -1,4 +1,6 @@
 from datetime import datetime
+import functools
+from itertools import islice
 import multiprocessing
 import numpy as np
 from ..symmetry.projections import ProjectionsSet
@@ -11,18 +13,14 @@ logger = logging.getLogger(__name__)
 class AMN(W90_file):
     """
     Class to store the projection of the wavefunctions on the initial Wannier functions
-    AMN.data[ik, ib, iw] = <u_{i,k}|w_{i,w}>
+    AMN.data[ik][ib, iw] = <u_{ib,k}|w_{iw}>
 
     Parameters
     ----------
-    seedname : str
-        the prefix of the file (including relative/absolute path, but not including the extension `.amn`)
-    npar : int
-        the number of parallel processes to be used for reading
-
-    Notes
-    -----
-
+    data : dict(int, numpy.ndarray(shape=(NB, NW), dtype=complex))
+        the projections, one array for each k-point (see Attributes)
+    NK : int
+        the total number of k-points (including those which are not stored)
 
     Attributes
     ----------
@@ -32,8 +30,9 @@ class AMN(W90_file):
         number of Wannier functions
     NK : int
         number of k-points
-    data : numpy.ndarray( (NK, NB, NW), dtype=complex)
-        the data projections
+    data : dict(int, numpy.ndarray(shape=(NB, NW), dtype=complex))
+        the projections. The key is the index of the k-point.
+        Each k-point has its own array, and only the selected k-points are present.
     """
 
     extension = "amn"
@@ -70,18 +69,59 @@ class AMN(W90_file):
 
     @classmethod
     def from_w90_file(cls, seedname, npar=None):
+        """
+        Read the `.amn` file of wannier90.
+
+        After two header lines, the file holds NK * NW * NB lines
+
+            ib  iw  ik  Re(A)  Im(A)
+
+        where the band index `ib` runs fastest, then the index of the Wannier
+        function `iw`, and the k-point `ik` runs slowest. So, the lines of one
+        k-point go together, and the file is read one k-point at a time.
+        The text of different k-points is converted to numbers in parallel.
+
+        Parameters
+        ----------
+        seedname : str
+            the prefix of the file (including relative/absolute path, but not including the extension `.amn`)
+        npar : int
+            the number of parallel processes that convert the text to numbers.
+            If 0, the conversion is done in the main process.
+            If None, the number of CPUs is used
+
+        Returns
+        -------
+        AMN
+        """
         if npar is None:
             npar = multiprocessing.cpu_count()
-        f_amn_in = open(seedname + ".amn", "r").readlines()
-        logger.debug("reading %s.amn: %s", seedname, f_amn_in[0].strip())
-        s = f_amn_in[1]
-        NB, NK, NW = np.array(s.split(), dtype=int)
-        block = NW * NB
-        allmmn = (f_amn_in[2 + j * block:2 + (j + 1) * block] for j in range(NK))
-        p = multiprocessing.Pool(npar)
-        from .utility import str2arraymmn
-        data = np.array(p.map(str2arraymmn, allmmn)).reshape((NK, NW, NB)).transpose(0, 2, 1)
-        return AMN(data=data)
+
+        with open(seedname + ".amn", "r") as f_amn_in:
+            comment = f_amn_in.readline().strip()
+            logger.debug("reading %s.amn: %s", seedname, comment)
+            NB, NK, NW = (int(x) for x in f_amn_in.readline().split())
+
+            # a generator: the lines of a k-point are taken from the file only when they are needed
+            lines = (list(islice(f_amn_in, NW * NB)) for ik in range(NK))
+            convert_kpoint = functools.partial(np.loadtxt, usecols=(3, 4))
+
+            if npar > 0:
+                pool = multiprocessing.Pool(npar)
+                converted = pool.imap(convert_kpoint, lines)
+            else:
+                converted = map(convert_kpoint, lines)
+
+            data = {}
+            for ik, real_imag in enumerate(converted):
+                projections = real_imag.view(complex)
+                data[ik] = np.ascontiguousarray(projections.reshape(NW, NB).T)
+
+            if npar > 0:
+                pool.close()
+                pool.join()
+
+        return AMN(data=data, NK=NK)
 
     def to_w90_file(self, seedname):
         f_amn_out = self.open_file(seedname, "w")

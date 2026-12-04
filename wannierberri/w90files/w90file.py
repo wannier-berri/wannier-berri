@@ -10,12 +10,22 @@ class W90_file(SavableNPZ):
 
     Parameters
     ----------
-    data : dict
-        the data of the file
-
+    data : dict(int, np.ndarray) or list of np.ndarray
+        the data of the file, one array for each k-point (all of the same shape).
+        In a dict the key is the index of the k-point, and k-points may be missing.
+        In a list the position is the index of the k-point, and the missing
+        k-points are marked by None.
+    NK : int
+        the total number of k-points (including the missing ones).
+        Should be provided if `data` is a dict.
 
     Attributes
     ----------
+    data : dict(int, np.ndarray)
+        the data of the file. `data[ik]` is the array of the k-point `ik`.
+        Only the k-points that were read (or selected) are present.
+    NK : int
+        the total number of k-points
     npz_tags : list(str)
         the tags to be saved/loaded in the npz file
     """

@@ -41,20 +41,22 @@ class UXU(W90_file):
 
         logger.debug("reading %s.%s : <%s>", seedname, suffix, header)
 
-        data = np.zeros((NK, NNB, NNB, NB, NB), dtype=complex)
-        if formatted:
-            tmp = np.array([f_uXu_in.readline().split() for i in range(NK * NNB * NNB * NB * NB)], dtype=float)
-            tmp_cplx = tmp[:, 0] + 1.j * tmp[:, 1]
-            data = tmp_cplx.reshape(NK, NNB, NNB, NB, NB).transpose(0, 2, 1, 3, 4)
-        else:
-            for ik in range(NK):
-                for ib2 in range(NNB):
-                    for ib1 in range(NNB):
-                        tmp = f_uXu_in.read_record('f8').reshape((2, NB, NB), order='F').transpose(2, 1, 0)
-                        data[ik, ib1, ib2] = tmp[:, :, 0] + 1j * tmp[:, :, 1]
-        if bk_reorder is not None:
-            for ik in range(NK):
-                data[ik, :, :, :] = data[ik, bk_reorder[ik], :, :][:, bk_reorder[ik], :, :]
+        data = []
+        for ik in range(NK):
+            data_k = np.zeros((NNB, NNB, NB, NB), dtype=complex)
+
+            for ib2 in range(NNB):
+                for ib1 in range(NNB):
+                    if formatted:
+                        matrix = np.loadtxt(f_uXu_in, max_rows=NB * NB, ndmin=2).view(complex)
+                    else:
+                        matrix = f_uXu_in.read_record(np.complex128)
+                    data_k[ib1, ib2] = matrix.reshape(NB, NB)
+
+            if bk_reorder is not None:
+                data_k[:] = data_k[bk_reorder[ik], :, :, :][:, bk_reorder[ik], :, :]
+
+            data.append(data_k)
         logger.debug(" %s OK ", suffix)
         f_uXu_in.close()
         return CLS(data=data)
@@ -166,23 +168,23 @@ class SXU(W90_file):
 
         logger.debug("reading %s.%s : <%s>", seedname, suffix, header)
 
-        data = np.zeros((NK, NNB, NB, NB, 3), dtype=complex)
+        data = []
+        for ik in range(NK):
+            data_k = np.zeros((NNB, NB, NB, 3), dtype=complex)
 
-        if formatted:
-            tmp = np.array([f_sXu_in.readline().split() for i in range(NK * NNB * 3 * NB * NB)], dtype=float)
-            tmp_cplx = tmp[:, 0] + 1j * tmp[:, 1]
-            data = tmp_cplx.reshape(NK, NNB, 3, NB, NB).transpose(0, 1, 3, 4, 2)
-        else:
-            for ik in range(NK):
-                for ib in range(NNB):
-                    for ipol in range(3):
-                        tmp = f_sXu_in.read_record('f8').reshape((2, NB, NB), order='F').transpose(2, 1, 0)
-                        # tmp[m, n] = <u_{m,k}|S_ipol*X|u_{n,k+b}>
-                        data[ik, ib, :, :, ipol] = tmp[:, :, 0] + 1j * tmp[:, :, 1]
+            for ib in range(NNB):
+                for ipol in range(3):
+                    # matrix[m, n] = <u_{m,k}|S_ipol*X|u_{n,k+b}>
+                    if formatted:
+                        matrix = np.loadtxt(f_sXu_in, max_rows=NB * NB, ndmin=2).view(complex)
+                    else:
+                        matrix = f_sXu_in.read_record(np.complex128)
+                    data_k[ib, :, :, ipol] = matrix.reshape(NB, NB)
 
-        if bk_reorder is not None:
-            for ik in range(NK):
-                data[ik, :, :, :] = data[ik, bk_reorder[ik], :, :]
+            if bk_reorder is not None:
+                data_k[:] = data_k[bk_reorder[ik], :, :, :]
+
+            data.append(data_k)
         logger.debug("%s OK ", suffix)
         f_sXu_in.close()
         return CLS(data=data)
