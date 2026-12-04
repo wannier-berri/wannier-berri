@@ -150,10 +150,7 @@ class CheckPoint(SavableNPZ):
         FIN = FortranFileR(seedname + '.chk')
         readint = lambda: FIN.read_record('i4')
         readfloat = lambda: FIN.read_record('f8')
-
-        def readcomplex():
-            a = readfloat()
-            return a[::2] + 1j * a[1::2]
+        readcomplex = lambda: FIN.read_record('c16')
 
         logger.info('Reading restart information from file ' + seedname + '.chk :')
         readstr(FIN)  # comment line
@@ -195,13 +192,14 @@ class CheckPoint(SavableNPZ):
         u_matrix = readcomplex().reshape((num_kpts, num_wann, num_wann)).swapaxes(1, 2)
         FIN.skip_record()  # skip m_matrix
         if have_disentangled:
-            v_matrix = np.zeros((num_kpts, num_bands, num_wann), dtype=complex)
+            v_matrix = {}
             for ik in range(num_kpts):
                 u = u_matrix[ik]
                 u_opt = u_matrix_opt[ik]
                 nd = ndimwin[ik]
                 assert np.linalg.norm(u_opt[nd:]) < 1e-12, f"u_opt[nd:]={u_opt[nd:]} - not zero"
-                v_matrix[ik, lwindow[ik], :] = u_opt[:nd, :].dot(u)
+                v_matrix[ik] = np.zeros((num_bands, num_wann), dtype=complex)
+                v_matrix[ik][lwindow[ik], :] = u_opt[:nd, :].dot(u)
         else:
             v_matrix = u_matrix
         wannier_centers_cart = readfloat().reshape((num_wann, 3))
