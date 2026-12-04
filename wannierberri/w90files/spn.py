@@ -36,21 +36,22 @@ class SPN(W90_file):
         logger.info(f"reading {seedname}.spn : {SPNheader}")
 
         indm, indn = np.tril_indices(nbnd)
-        data = np.zeros((NK, nbnd, nbnd, 3), dtype=complex)
+        data = []
 
         for ik in range(NK):
-            A = np.zeros((3, nbnd, nbnd), dtype=complex)
             if formatted:
-                tmp = np.array([f_spn_in.readline().split() for i in range(3 * nbnd * (nbnd + 1) // 2)], dtype=float)
-                tmp = tmp[:, 0] + 1.j * tmp[:, 1]
+                tmp = np.loadtxt(f_spn_in, max_rows=3 * nbnd * (nbnd + 1) // 2, ndmin=2).view(complex)
             else:
                 tmp = f_spn_in.read_record(dtype=np.complex128)
-            A[:, indn, indm] = tmp.reshape(3, nbnd * (nbnd + 1) // 2, order='F')
-            check = cached_einsum('ijj->', np.abs(A.imag))
-            A[:, indm, indn] = A[:, indn, indm].conj()
+            tmp = tmp.reshape(nbnd * (nbnd + 1) // 2, 3)
+
+            A = np.zeros((nbnd, nbnd, 3), dtype=complex)
+            A[indn, indm, :] = tmp
+            check = np.abs(np.diagonal(A).imag).sum()
+            A[indm, indn, :] = tmp.conj()
             if check > 1e-10:
                 raise RuntimeError(f"REAL DIAG CHECK FAILED : {check}")
-            data[ik] = A.transpose(1, 2, 0)
+            data.append(A)
         logger.info("SPN OK")
         return SPN(data=data)
 
