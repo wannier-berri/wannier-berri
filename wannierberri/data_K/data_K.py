@@ -133,13 +133,26 @@ class Data_K(System, abc.ABC):
     ###########
 
     def _rotate(self, mat, select_WF=None):
+        """rotates a matrix from the Wannier gauge to the Hamiltonian gauge : U^dagger.mat.U at every k-point
+
+        `mat` has the shape (nk, num_wann, num_wann, ...). The trailing dimensions are the cartesian
+        components, and each of them is rotated separately, as a product of matrices (BLAS).
+        A component is copied to a contiguous array first, because numpy 2.0 does not use BLAS
+        for a strided one.
+        """
         assert mat.ndim > 2
         if select_WF is None:
             u = self.UU_K
         else:
             mat = mat[:, select_WF, :][:, :, select_WF]
             u = self.UU_K[:, select_WF, :]
-        return cached_einsum('kba,kbc...,kcd->kad...', u.conj(), mat, u)
+        u_dagger = u.conj().swapaxes(1, 2)
+
+        nk, nb = u.shape[0], u.shape[2]
+        res = np.empty((nk, nb, nb) + mat.shape[3:], dtype=complex)
+        for cart in np.ndindex(mat.shape[3:]):
+            res[..., *cart] = u_dagger @ np.ascontiguousarray(mat[..., *cart]) @ u
+        return res
 
     #####################
     #  Basic variables  #
