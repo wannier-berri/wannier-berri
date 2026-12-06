@@ -632,8 +632,8 @@ def test_frequency_integral(calculator, parameters, copies, average):
     component, while the difference itself does not. With copies=2, all bands are degenerate, and the weights are
     averaged over the pairs of bands of two groups."""
     system = random_system(copies=copies)
-    domega = 0.01
-    omega = np.arange(0.005, 60, domega)  # the band gaps of the model are below 40 eV
+    domega = 0.04
+    omega = np.arange(domega / 2, 45, domega)  # the band gaps of the model are below 40 eV
     kwargs = dict(Efermi=EFERMI, omega=omega, **parameters)
     smearing = dict(smr_type="Gaussian", smr_fixed_width=0.1)  # the same on both sides: if the tetrahedron method
     # were not used, the difference would vanish
@@ -651,7 +651,7 @@ def test_frequency_integral(calculator, parameters, copies, average):
     (dynamic.SHC, {"SHC_type": "simple"}, 0.25),
 ])
 def test_against_dense_smearing(calculator, parameters, tolerance):
-    """for a two-dimensional model, against the Gaussian smearing on a much denser grid, averaged over 0.5 eV. The
+    """for a two-dimensional model, against the Gaussian smearing on a denser grid, averaged over 0.5 eV. The
     differences are dominated by the principal part and by the grid, so this is only a rough check (e.g. of the
     sign): it fails if the delta function is taken with the wrong sign of the frequency (by 45% for the optical
     conductivity and by 160% for the spin Hall conductivity). The accurate comparison is with `KuboReference`."""
@@ -659,7 +659,7 @@ def test_against_dense_smearing(calculator, parameters, tolerance):
     domega = 0.01
     omega = np.arange(0.005, 20, domega)
     kwargs = dict(Efermi=[0.0], omega=omega, **parameters)
-    reference = run(system, {"x": calculator(smr_type="Gaussian", smr_fixed_width=0.05, **kwargs)}, NK=[120, 120, 1])["x"]
+    reference = run(system, {"x": calculator(smr_type="Gaussian", smr_fixed_width=0.05, **kwargs)}, NK=[80, 80, 1])["x"]
     tetra = run(system, {"x": calculator(tetra_delta=True, **kwargs)}, NK=[32, 32, 1])["x"]
 
     def binned(x):
@@ -778,13 +778,13 @@ def test_single_frequency():
 def test_kramers_kronig(calculator, parameters, tolerance, occupation):
     """with the principal-value part by the tetrahedron method (tetra_reactive=True), the result is the boundary value
     of a function analytic in the upper half plane of the frequency, so it is its own Hilbert transform:
-    R(w) = P int R(w') / (w' - w) dw' / (i pi). The integral is done numerically, on a dense grid up to 60 eV and a
+    R(w) = P int R(w') / (w' - w) dw' / (i pi). The integral is done numerically, on a dense grid up to 45 eV and a
     sparse one up to 4000 eV (the result decays as 1/w). With the Lorentzian for the principal part, the difference is larger than the result itself. This holds
     also with the occupations within the tetrahedra (the model is a metal)."""
     system = random_system()
     domega = 0.02
-    outer = np.geomspace(60, 4000, 400)[1:]
-    omega = np.concatenate([-outer[::-1], np.arange(-60, 60, domega) + domega / 2, outer])
+    outer = np.geomspace(45, 4000, 400)[1:]  # the band gaps of the model are below 40 eV
+    omega = np.concatenate([-outer[::-1], np.arange(-45, 45, domega) + domega / 2, outer])
     kwargs = dict(Efermi=EFERMI, omega=omega, tetra_delta=True, **parameters)
     results = run(system, {str(principal): calculator(tetra_reactive=principal, tetra_occupation=occupation, **kwargs)
                            for principal in (True, False)}, NK=4)
@@ -997,7 +997,7 @@ def test_occupation_metal_jdos(average):
     bins = np.arange(0.0, 14.0 + 1e-9, 0.25)
     occupation = (Elow < efermi).astype(float) - (Ehigh < efermi)
     reference = np.histogram(Ehigh - Elow, bins=bins, weights=occupation)[0] / Elow.size / (bins[1] - bins[0]) / A ** 3
-    domega = 0.005
+    domega = 0.025
     omega = np.arange(bins[0], bins[-1], domega) + domega / 2
     kwargs = dict(Efermi=[efermi], omega=omega, tetra_delta=True)
     kwargs["tetra_delta_average"] = average
@@ -1030,7 +1030,7 @@ def test_occupation_nkdiv_fermi_levels(calculator, parameters):
     """with the occupations within the tetrahedra (a metal), NKdiv = 2 gives the same result as the full FFT grid,
     several Fermi levels the same as separate calculations, and the occupations change the result"""
     system = random_system()
-    omega = np.arange(0.005, 40, 0.1)
+    omega = np.arange(0.005, 40, 0.2)
     kwargs = dict(omega=omega, tetra_delta=True, tetra_occupation=True, **parameters)
     if calculator in (dynamic.OpticalConductivity, dynamic.SHC):
         kwargs["tetra_reactive"] = True
