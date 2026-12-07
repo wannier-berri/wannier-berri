@@ -174,27 +174,39 @@ class Omega(Formula_ln):
 
     def nn(self, ik, inn, out):
         summ = np.zeros((len(inn), len(inn), 3), dtype=complex)
+        Dnl = self.D.nl(ik, inn, out).transpose(2, 0, 1)
 
         if self.internal_terms:
-            summ += -1j * cached_einsum(
+            Dln = self.D.ln(ik, inn, out).transpose(2, 0, 1)
+            '''Optimization of 
+                cached_einsum(
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, alpha_A],
-                self.D.ln(ik, inn, out)[:, :, beta_A])
+                self.D.ln(ik, inn, out)[:, :, beta_A])'''
+            summ += -1j * (Dnl[alpha_A] @ Dln[beta_A]).transpose(1, 2, 0)
 
         if self.external_terms:
+            Aln = self.A.ln(ik, inn, out).transpose(2, 0, 1)
+            Ann = self.A.nn(ik, inn, out).transpose(2, 0, 1)
             summ += 0.5 * self.O.nn(ik, inn, out)
-            summ += -1 * cached_einsum(
+            '''Optimization of 
+                cached_einsum(
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, alpha_A],
-                self.A.ln(ik, inn, out)[:, :, beta_A])
-            summ += +1 * cached_einsum(
+                self.A.ln(ik, inn, out)[:, :, beta_A])'''
+            summ += -1 * (Dnl[alpha_A] @ Aln[beta_A]).transpose(1, 2, 0)
+            '''Optimization of 
+                cached_einsum(
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, beta_A],
-                self.A.ln(ik, inn, out)[:, :, alpha_A])
-            summ += -1j * cached_einsum(
+                self.A.ln(ik, inn, out)[:, :, alpha_A])'''
+            summ += +1 * (Dnl[beta_A] @ Aln[alpha_A]).transpose(1, 2, 0)
+            '''Optimization of 
+                cached_einsum(
                 "mlc,lnc->mnc",
                 self.A.nn(ik, inn, out)[:, :, alpha_A],
-                self.A.nn(ik, inn, out)[:, :, beta_A])
+                self.A.nn(ik, inn, out)[:, :, beta_A])'''
+            summ += -1j * (Ann[alpha_A] @ Ann[beta_A]).transpose(1, 2, 0)
 
         summ += summ.swapaxes(0, 1).conj()
         return summ
@@ -226,31 +238,46 @@ class DerOmega(Formula_ln):
 
     def nn(self, ik, inn, out):
         summ = np.zeros((len(inn), len(inn), 3, 3), dtype=complex)
+        Dnl = self.D.nl(ik, inn, out).transpose(2, 0, 1)
+        if self.internal_terms:
+            dDln = np.ascontiguousarray(self.dD.ln(ik, inn, out).transpose(2, 3, 0, 1))
         if self.external_terms:
+            Aln = self.A.ln(ik, inn, out).transpose(2, 0, 1)
+            Ann = self.A.nn(ik, inn, out).transpose(2, 0, 1)
+            dAln = np.ascontiguousarray(self.dA.ln(ik, inn, out).transpose(2, 3, 0, 1))
+            dAnn = np.ascontiguousarray(self.dA.nn(ik, inn, out).transpose(2, 3, 0, 1))
+            dDnl = np.ascontiguousarray(self.dD.nl(ik, inn, out).transpose(2, 3, 0, 1))
             summ += 0.5 * self.dO.nn(ik, inn, out)
 
         for s, a, b in (+1, alpha_A, beta_A), (-1, beta_A, alpha_A):
             if self.internal_terms:
-                summ += -1j * s * cached_einsum(
+                '''Optimization of 
+                -1j * s * cached_einsum(
                     "mlc,lncd->mncd",
                     self.D.nl(ik, inn, out)[:, :, a],
                     self.dD.ln(ik, inn, out)[:, :, b])
-                pass
+                '''
+                summ += -1j * s * (Dnl[a][:, None] @ dDln[b]).transpose(2, 3, 0, 1)
 
             if self.external_terms:
-                summ += -1 * s * cached_einsum(
+                '''Optimization of 
+                -1 * s * cached_einsum(
                     "mlc,lncd->mncd",
                     self.D.nl(ik, inn, out)[:, :, a],
-                    self.dA.ln(ik, inn, out)[:, :, b, :])
-                summ += -1 * s * cached_einsum(
+                    self.dA.ln(ik, inn, out)[:, :, b, :])'''
+                summ += -1 * s * (Dnl[a][:, None] @ dAln[b]).transpose(2, 3, 0, 1)
+                '''Optimization of 
+                -1 * s * cached_einsum(
                     "mlcd,lnc->mncd",
                     self.dD.nl(ik, inn, out)[:, :, a, :],
-                    self.A.ln(ik, inn, out)[:, :, b])
-                summ += -1j * s * cached_einsum(
+                    self.A.ln(ik, inn, out)[:, :, b])'''
+                summ += -1 * s * (dDnl[a] @ Aln[b][:, None]).transpose(2, 3, 0, 1)
+                '''Optimization of 
+                -1j * s * cached_einsum(
                     "mlc,lncd->mncd",
                     self.A.nn(ik, inn, out)[:, :, a],
-                    self.dA.nn(ik, inn, out)[:, :, b, :])
-                pass
+                    self.dA.nn(ik, inn, out)[:, :, b, :])'''
+                summ += -1j * s * (Ann[a][:, None] @ dAnn[b]).transpose(2, 3, 0, 1)
 
         summ += summ.swapaxes(0, 1).conj()
         return summ
@@ -402,27 +429,39 @@ class Morb_H(Formula_ln):
 
     def nn(self, ik, inn, out):
         summ = np.zeros((len(inn), len(inn), 3), dtype=complex)
+        Dnl = self.D.nl(ik, inn, out).transpose(2, 0, 1)
 
         if self.internal_terms:
-            summ += -1j * cached_einsum(
+            Dln = self.D.ln(ik, inn, out).transpose(2, 0, 1)
+            '''Optimization of 
+            -1j * cached_einsum(
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, alpha_A] * self.E[ik][out][None, :, None],
-                self.D.ln(ik, inn, out)[:, :, beta_A])
+                self.D.ln(ik, inn, out)[:, :, beta_A])'''
+            summ += -1j * ((Dnl[alpha_A] * self.E[ik][out]) @ Dln[beta_A]).transpose(1, 2, 0)
 
         if self.external_terms:
+            Bln = self.B.ln(ik, inn, out).transpose(2, 0, 1)
+            Ann = self.A.nn(ik, inn, out).transpose(2, 0, 1)
             summ += 0.5 * self.C.nn(ik, inn, out)
-            summ += -1 * cached_einsum(
+            '''Optimization of 
+            cached_einsum(
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, alpha_A],
-                self.B.ln(ik, inn, out)[:, :, beta_A])
-            summ += +1 * cached_einsum(
+                self.B.ln(ik, inn, out)[:, :, beta_A])'''
+            summ += -1 * (Dnl[alpha_A] @ Bln[beta_A]).transpose(1, 2, 0)
+            '''Optimization of 
+            cached_einsum(
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, beta_A],
-                self.B.ln(ik, inn, out)[:, :, alpha_A])
-            summ += -1j * cached_einsum(
+                self.B.ln(ik, inn, out)[:, :, alpha_A])'''
+            summ += +1 * (Dnl[beta_A] @ Bln[alpha_A]).transpose(1, 2, 0)
+            '''Optimization of 
+            cached_einsum(
                 "mlc,lnc->mnc",
                 self.A.nn(ik, inn, out)[:, :, alpha_A] * self.E[ik][inn][None, :, None],
-                self.A.nn(ik, inn, out)[:, :, beta_A])
+                self.A.nn(ik, inn, out)[:, :, beta_A])'''
+            summ += -1j * ((Ann[alpha_A] * self.E[ik][inn]) @ Ann[beta_A]).transpose(1, 2, 0)
         summ += summ.swapaxes(0, 1).conj()
         return summ
 
@@ -493,34 +532,61 @@ class DerMorb_H(Formula_ln):
 
     def nn(self, ik, inn, out):
         summ = np.zeros((len(inn), len(inn), 3, 3), dtype=complex)
+        Dnl = self.D.nl(ik, inn, out).transpose(2, 0, 1)
+        dDln = np.ascontiguousarray(self.dD.ln(ik, inn, out).transpose(2, 3, 0, 1))
         if self.internal_terms:
-            summ += -2j * cached_einsum(
+            Dln = self.D.ln(ik, inn, out).transpose(2, 0, 1)
+            Vll = np.ascontiguousarray(self.V.ll(ik, inn, out).transpose(2, 0, 1))
+            '''Optimization of 
+            cached_einsum(
                 "mpc,pld,lnc->mncd",
                 self.D.nl(ik, inn, out)[:, :, alpha_A], self.V.ll(ik, inn, out),
                 self.D.ln(ik, inn, out)[:, :, beta_A])
+            '''
+            summ += -2j * (Dnl[alpha_A][:, None] @ Vll @ Dln[beta_A][:, None]).transpose(2, 3, 0, 1)
             for s, a, b in (+1, alpha_A, beta_A), (-1, beta_A, alpha_A):
-                summ += -2j * s * cached_einsum(
+                '''Optimization of 
+                cached_einsum(
                     "mlc,lncd->mncd",
                     self.D.nl(ik, inn, out)[:, :, a],
                     self.E[ik][out][:, None, None, None] * self.dD.ln(ik, inn, out)[:, :, b])
+                '''
+                summ += -2j * s * ((Dnl[a] * self.E[ik][out])[:, None] @ dDln[b]).transpose(2, 3, 0, 1)
         if self.external_terms:
+            Ann = self.A.nn(ik, inn, out).transpose(2, 0, 1)
+            Vnn = np.ascontiguousarray(self.V.nn(ik, inn, out).transpose(2, 0, 1))
+            dAnn = np.ascontiguousarray(self.dA.nn(ik, inn, out).transpose(2, 3, 0, 1))
+            dBln = np.ascontiguousarray(self.dB.ln(ik, inn, out).transpose(2, 3, 0, 1))
+            Bnl = self.B.ln(ik, inn, out).transpose(2, 1, 0).conj()
             summ += 1 * self.dH.nn(ik, inn, out)
-            summ += -2j * cached_einsum(
+            '''Optimization of 
+            cached_einsum(
                 "mpc,pld,lnc->mncd",
                 self.A.nn(ik, inn, out)[:, :, alpha_A], self.V.nn(ik, inn, out),
                 self.A.nn(ik, inn, out)[:, :, beta_A])
+            '''
+            summ += -2j * (Ann[alpha_A][:, None] @ Vnn @ Ann[beta_A][:, None]).transpose(2, 3, 0, 1)
             for s, a, b in (+1, alpha_A, beta_A), (-1, beta_A, alpha_A):
-                summ += -2j * s * cached_einsum(
+                '''Optimization of 
+                cached_einsum(
                     "mlc,lncd->mncd",
                     self.A.nn(ik, inn, out)[:, :, a] * self.E[ik][inn][None, :, None],
                     self.dA.nn(ik, inn, out)[:, :, b, :])
-                summ += -2 * s * cached_einsum(
+                '''
+                summ += -2j * s * ((Ann[a] * self.E[ik][inn])[:, None] @ dAnn[b]).transpose(2, 3, 0, 1)
+                '''Optimization of 
+                cached_einsum(
                     "mlc,lncd->mncd",
                     self.D.nl(ik, inn, out)[:, :, a],
                     self.dB.ln(ik, inn, out)[:, :, b, :])
-                summ += -2 * s * cached_einsum(
+                '''
+                summ += -2 * s * (Dnl[a][:, None] @ dBln[b]).transpose(2, 3, 0, 1)
+                '''Optimization of 
+                cached_einsum(
                     "mlc,lncd->mncd", (self.B.ln(ik, inn, out)[:, :, a]).transpose(1, 0, 2).conj(),
                     self.dD.ln(ik, inn, out)[:, :, b, :])
+                '''
+                summ += -2 * s * (Bnl[a][:, None] @ dDln[b]).transpose(2, 3, 0, 1)
         return hermitize(summ, 0, 1)
 
     def ln(self, ik, inn, out):
@@ -736,7 +802,8 @@ class SpinVelocity(Matrix_ln):
         # J_H[k,m,n,a,s] = <mk| {S^s, v^a} |nk> / 2
         S = data_K.Xbar('SS')
         V = Velocity(data_K, external_terms=external_terms).matrix
-        J = cached_einsum("klms,kmna->klnas", S, V)
+        J = np.zeros(V.shape + (3,), dtype=complex)
+        _spin_velocity_einsum_opt(J, S, V)
         return hermitize(J, 1, 2)
 
     @classmethod
@@ -848,10 +915,11 @@ class DerSpinOmegaSimple(Formula_ln):
         dvelocity = data_K.Xbar("Ham", 2)
 
         self.J = SpinVelocity(data_K, spin_current_type="simple", external_terms=False)
-        dJ = _hermitize_band_matrix(
-            cached_einsum("klmsd,kmna->klnasd", dspin, velocity) +
-            cached_einsum("klms,kmnad->klnasd", spin, dvelocity)
-        )
+        dJ = np.zeros(dvelocity.shape[:4] + (3, 3), dtype=complex)
+        for d in range(3):
+            _spin_velocity_einsum_opt(dJ[..., d], dspin[..., d], velocity)
+            _spin_velocity_einsum_opt(dJ[..., d], spin, dvelocity[..., d])
+        dJ = _hermitize_band_matrix(dJ)
         self.dJ = Matrix_GenDer_ln(self.J, Matrix_ln(dJ), Dcov(data_K))
 
         self.V = Velocity(data_K, external_terms=False)

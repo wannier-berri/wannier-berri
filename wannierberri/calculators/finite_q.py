@@ -33,6 +33,7 @@ def _fermi(E, mu, kBT):
 def _rotate(U1, X, U2):
     """matrix elements U1^dagger X U2, X (k, i, j, a) -> (k, n, m, a). Every cartesian component is rotated
     separately, as a product of matrices (BLAS), from a contiguous copy (see `Data_K._rotate`)."""
+    # Optimization of cached_einsum("kin,kija,kjm->knma", U1.conj(), X, U2)
     U1_dagger = U1.conj().swapaxes(1, 2)
     res = np.empty((X.shape[0], U1.shape[2], U2.shape[2], X.shape[3]), dtype=complex)
     for a in range(X.shape[3]):
