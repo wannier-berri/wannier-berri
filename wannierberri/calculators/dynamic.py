@@ -479,9 +479,11 @@ class ShiftCurrentFormula(Formula):
         # commutators
         # ** the spatial index of D_H_Pval corresponds to generalized derivative direction
         # ** --> stored in the fourth column of output variables
-        sum_HD = (cached_einsum('knlc,klma->knmca', V_H, D_H_Pval) -
+        V_c = np.ascontiguousarray(V_H.transpose(3, 0, 1, 2))
+        D_c = np.ascontiguousarray(D_H_Pval.transpose(3, 0, 1, 2))
+        sum_HD = ((V_c[:, None] @ D_c[None]).transpose(2, 3, 4, 0, 1) -  # Optimization of cached_einsum('knlc,klma->knmca', V_H, D_H_Pval)
                   cached_einsum('knnc,knma->knmca', V_H, D_H_Pval) -
-                  cached_einsum('knla,klmc->knmca', D_H_Pval, V_H) +
+                  (D_c[None] @ V_c[:, None]).transpose(2, 3, 4, 0, 1) +  # Optimization of cached_einsum('knla,klmc->knmca', D_H_Pval, V_H)
                   cached_einsum('knma,kmmc->knmca', D_H_Pval, V_H))
 
         # ** this one is invariant under a<-->c
@@ -497,9 +499,10 @@ class ShiftCurrentFormula(Formula):
             # ** --> stored in the fourth column of output variables
             A_Hbar = data_K.Xbar('AA')
             A_Hbar_der = data_K.Xbar('AA', 1)
-            sum_AD = (cached_einsum('knlc,klma->knmca', A_Hbar, D_H_Pval) -
+            A_c = np.ascontiguousarray(A_Hbar.transpose(3, 0, 1, 2))
+            sum_AD = ((A_c[:, None] @ D_c[None]).transpose(2, 3, 4, 0, 1) -  # Optimization of cached_einsum('knlc,klma->knmca', A_Hbar, D_H_Pval)
                       cached_einsum('knnc,knma->knmca', A_Hbar, D_H_Pval) -
-                      cached_einsum('knla,klmc->knmca', D_H_Pval, A_Hbar) +
+                      (D_c[None] @ A_c[:, None]).transpose(2, 3, 4, 0, 1) +  # Optimization of cached_einsum('knla,klmc->knmca', D_H_Pval, A_Hbar)
                       cached_einsum('knma,kmmc->knmca', D_H_Pval, A_Hbar))
             AD_bit = (cached_einsum('knnc,knma->knmac', A_Hbar, D_H) -
                       cached_einsum('kmmc,knma->knmac', A_Hbar, D_H) +

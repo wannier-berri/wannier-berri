@@ -125,7 +125,7 @@ class Kpoint_and_neighbours:
             U_opt_full = orthogonalize(U_opt_full)
             check = U_opt_full.T.conj().dot(U_opt_full) - np.eye(self.num_wann)
             assert np.allclose(check, 0, atol=1e-6), f"U_opt_full is not unitary : {check}"
-            Mmn_loc = cached_einsum('ji,bjl,blm,mb->bim', U_opt_full.conj(), self.Mmn, self.U_nb, wcc_bk_phase)
+            Mmn_loc = (U_opt_full.conj().T @ self.Mmn @ self.U_nb) * wcc_bk_phase.T[:, None, :]  # Optimization of cached_einsum('ji,bjl,blm,mb->bim', U_opt_full.conj(), self.Mmn, self.U_nb, wcc_bk_phase)
             Mmn_loc_sumb = cached_einsum('bjl, b->jl', Mmn_loc, self.wb)
             U = np.linalg.inv(Mmn_loc_sumb)
             U = U.T.conj()
@@ -223,7 +223,7 @@ class Kpoint_and_neighbours:
         """
         if self.U_opt_full is None or self.U_nb is None:
             return
-        self.Mmn_opt = cached_einsum('ji, bjl, blm->bim', self.U_opt_full.conj(), self.Mmn, self.U_nb)
+        self.Mmn_opt = self.U_opt_full.conj().T @ self.Mmn @ self.U_nb  # Optimization of cached_einsum('ji, bjl, blm->bim', self.U_opt_full.conj(), self.Mmn, self.U_nb)
 
         self._r2, self._wcc = get_r2(wb=self.wb,
                                      Mmn_rotated=self.Mmn_opt,
