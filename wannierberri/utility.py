@@ -466,3 +466,18 @@ def hermitize(M, axis1=-2, axis2=-1):
 
 def hermitize1032(M):
     return (M + np.swapaxes(np.swapaxes(M.conj(), 0, 1), 3, 2)) * 0.5
+
+
+
+def get_fermi_level(Efermi, cumdos, number_of_electrons):
+    if np.all(cumdos > number_of_electrons):
+        raise ValueError("The whole Fermi level range is above the number of electrons. Please, calculate a larger energy range.")
+    if np.all(cumdos < number_of_electrons):
+        raise ValueError("The whole Fermi level range is below the number of electrons. Please, calculate a larger energy range.")
+    fermi_level = np.interp(number_of_electrons, cumdos, Efermi)
+    return fermi_level
+
+
+def get_total_energy(Efermi, cumdos, total_energy_ef, number_of_electrons):
+    fermi_level = get_fermi_level(Efermi, cumdos, number_of_electrons)
+    return np.interp(fermi_level, Efermi, total_energy_ef)
