@@ -235,6 +235,20 @@ class CumDOS(_DOS):
         super().__init__(fder=0, **kwargs)
 
 
+class TotalEnergy(StaticCalculator):
+    r"""Total energy per unit cell (eV)
+
+       | Output: :math:`\int [dk] E f`"""
+
+    def __init__(self, **kwargs):
+        self.Formula = frml.TotalEnergy
+        self.fder = 0
+        super().__init__(**kwargs)
+
+    def __call__(self, data_K):
+        return super().__call__(data_K) * data_K.cell_volume
+
+
 class Spin(StaticCalculator):
     r"""Spin per unit cell (dimensionless)
 
