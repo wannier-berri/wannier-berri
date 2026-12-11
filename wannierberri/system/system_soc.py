@@ -301,7 +301,7 @@ class SystemSOC(System_R):
             E_min_down, E_max_down = self.system_down.get_energy_range()
             return min(E_min_up, E_min_down), max(E_max_up, E_max_down)
 
-    def get_system_R(self):
+    def get_system_R(self, SS=True):
         atoms_up = self.system_up.atom_centers_red
         atoms_down = self.system_down.atom_centers_red
         if atoms_up is not None and atoms_down is not None:
@@ -371,7 +371,7 @@ class SystemSOC(System_R):
         system_R.force_internal_terms_only = self.force_internal_terms_only
         system_R.cell = self.cell.copy() if self.cell is not None else None
 
-        for key in list(self.system_up._XX_R.keys()) + ["SS"]:
+        for key in list(self.system_up._XX_R.keys()) + (["SS"] if SS else []):
             if key == "dV_soc":
                 continue
             if key != "SS":
