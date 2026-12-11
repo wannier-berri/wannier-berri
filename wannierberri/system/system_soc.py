@@ -8,6 +8,7 @@ from ..symmetry.point_symmetry import PointGroup
 from ..utility import cached_einsum
 from ..fourier.rvectors import Rvectors
 from ..w90files.soc import SOC
+from ..factors import factor_spin
 
 from .system_R import System_R
 import logging
@@ -78,6 +79,8 @@ class SystemSOC(System_R):
             self.set_cell(**cell)
         else:
             self.cell = None
+        self.Zeemann_B = None
+
 
     def swap_spin_channels(self):
         if self.nspin == 1:
@@ -129,6 +132,12 @@ class SystemSOC(System_R):
     @cached_property
     def essential_properties(self):
         return super().essential_properties + ['cell']
+
+    def set_Zeeman_spin(self, B):
+        "B is in Tesla"
+        self.Zeemann_B = np.array(B) * factor_spin
+        self.pointgroup = self.pointgroup.get_subgroup_preserving_mag_field(np.array(B))
+
 
     def to_npz(self, path, extra_properties=(), exclude_properties=(), R_matrices=None,
                overwrite=True, compressed=True):
@@ -292,7 +301,7 @@ class SystemSOC(System_R):
             E_min_down, E_max_down = self.system_down.get_energy_range()
             return min(E_min_up, E_min_down), max(E_max_up, E_max_down)
 
-    def get_system_R(self):
+    def get_system_R(self, SS=True):
         atoms_up = self.system_up.atom_centers_red
         atoms_down = self.system_down.atom_centers_red
         if atoms_up is not None and atoms_down is not None:
@@ -362,7 +371,7 @@ class SystemSOC(System_R):
         system_R.force_internal_terms_only = self.force_internal_terms_only
         system_R.cell = self.cell.copy() if self.cell is not None else None
 
-        for key in list(self.system_up._XX_R.keys()) + ["SS"]:
+        for key in list(self.system_up._XX_R.keys()) + (["SS"] if SS else []):
             if key == "dV_soc":
                 continue
             if key != "SS":
@@ -401,6 +410,8 @@ class SystemSOC(System_R):
                 matrix[rvectors_map_list[0], ::2, ::2] += self.system_up.get_R_mat(key)
                 matrix[rvectors_map_list[1], 1::2, 1::2] += self.system_down.get_R_mat(key)
             system_R.set_R_mat(key, matrix)
+        if self.Zeemann_B is not None:
+            system_R.set_R_mat('Ham', system_R.get_R_mat('SS') @ self.Zeemann_B, add=True)
 
         def interleave(a, b):
             res = []

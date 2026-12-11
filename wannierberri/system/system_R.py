@@ -767,10 +767,11 @@ class System_R(System):
         shifts_wannier = np.array([shifts[at] for at in self.wannier_to_atom_map])
         self.shift_wannier_centers(shifts_wannier)
 
-    def add_Zeeman_spin(self, B):
+    def set_Zeeman_spin(self, B):
         "B is in Tesla"
         Bfield_spin = np.array(B) * factor_spin
         self.set_R_mat('Ham', self.get_R_mat('SS') @ Bfield_spin, add=True)
+        self.pointgroup = self.pointgroup.get_subgroup_preserving_mag_field(np.array(B))
 
     @property
     def wannier_shifts_from_atoms_red(self):
@@ -912,7 +913,7 @@ class System_R(System):
 
     @cached_property
     def optional_properties(self):
-        return ["positions", "magnetic_moments", "atom_labels", "atom_centers_red", 
+        return ["positions", "magnetic_moments", "atom_labels", "atom_centers_red",
                 "wannier_names", "wannier_to_atom_map",
                 "number_of_electrons"]
 
