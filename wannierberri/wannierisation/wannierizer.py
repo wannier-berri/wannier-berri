@@ -70,7 +70,6 @@ class Wannierizer:
             list = [kpoint.update_Unb(U, wcc_bk_phase=self.wcc_bk_phase) for kpoint, U in zip(self.kpoints, U_neigh)]
         self.update_wcc([x[0] for x in list], [x[1] for x in list])
 
-
     def update_wcc(self, wcc_k, r2_k):
         wcc = self.symmetrizer.symmetrize_WCC(self.wcc_cart + sum(wcc_k))
         d_wcc = wcc - self.wcc_cart
