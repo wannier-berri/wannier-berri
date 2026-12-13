@@ -175,7 +175,7 @@ calculators_CuMnAs_2d = {
     'dos': calc.static.DOS,
     'cumdos': calc.static.CumDOS,
     'conductivity_ohmic': calc.static.Ohmic_FermiSea,
-    'Hall_morb_fsurf': calc.static.AHC_Zeeman_orb,
+    'Hall_morb_fsurf': calc.static.LFAHE_orb_fsurf,
     'Hall_classic_fsurf': calc.static.Hall_classic_FermiSea,
 }
 

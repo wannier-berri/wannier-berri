@@ -741,14 +741,24 @@ class OmegaOmega(StaticCalculator):
 
 
 class AHC_Zeeman_orb(StaticCalculator):
-    r"""AHC conductivity Zeeman correction term orbital part (:math:`S/m/T`)
+    r"""Deprecated alias for :class:`LFAHE_orb_fsurf` (had the opposite sign)."""
 
-        | With Fermi surface integral.
-        | Output: :math:`ZAHC^{orb}_{\alpha\beta :\mu} = e^2/\hbar \int [dk] \Omega_\delta * m_\mu f'`
-        | Where :math:`m = H + G - 2Ef*\Omega`
-        | Instruction: :math:`j_\alpha = \sigma_{\alpha\beta :\mu} E_\beta B_\mu = e \epsilon_{\alpha\beta\delta} ZAHC^{orb}_{\alpha\beta:\mu} E_\beta B_\mu`"""
+    def __init__(self, **kwargs):
+        raise RuntimeError(
+            "This calculator is deprecated, it had a wrong sign. Please use LFAHE_orb_fsurf instead."
+        )
 
-    def __init__(self, constant_factor=factors.fac_orb_Z * factors.factor_ahc, **kwargs):
+
+class LFAHE_orb_fsurf(StaticCalculator):
+    r"""Fermi-surface orbital Zeeman derivative of the AHC Hall vector (:math:`S/(m\,T)`).
+
+    The two output indices are the Hall-vector component and the magnetic-field component.
+    For the physical orbital moment :math:`m^{\rm orb}`, the energies shift by
+    :math:`-m^{\rm orb}\cdot B`. This term differentiates the occupations at fixed
+    chemical potential and Berry curvature.
+    """
+
+    def __init__(self, constant_factor=-factors.fac_orb_Z * factors.factor_ahc, **kwargs):
         self.Formula = frml.OmegaHplus
         self.fder = 1
         super().__init__(constant_factor=constant_factor, **kwargs)
