@@ -22,6 +22,19 @@ class Identity(Formula_ln):
         return np.zeros((len(out), len(inn)))
 
 
+class TotalEnergy(Identity):
+
+    def __init__(self, data_K):
+        super().__init__(data_K)
+        self.E = data_K.E_K
+
+    def nn(self, ik, inn, out):
+        return np.diag(self.E[ik, inn])
+
+    def ln(self, ik, inn, out):
+        raise NotImplementedError()
+
+
 class Der2A(Formula_ln):
     def __init__(self, data_K):
         self.dD = DerDcov(data_K)
