@@ -15,8 +15,8 @@ from ..formula import perturbation as frml_pert
 from .. import factors as factors
 from ..result import EnergyResult, K__Result
 from .calculator import Calculator
-from ..utility import alpha_A, beta_A, cached_einsum, weight_select_bands
-
+from ..utility import alpha_A, beta_A, weight_select_bands
+from ..cached_einsum import cached_einsum
 
 # The base class for Static Calculators
 # particular calculators are below

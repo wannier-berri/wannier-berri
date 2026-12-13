@@ -5,7 +5,8 @@ from functools import cached_property, lru_cache
 
 from ..grid.Kpoint import KpointBZpath
 
-from ..utility import alpha_A, beta_A, cached_einsum
+from ..utility import alpha_A, beta_A
+from ..cached_einsum import cached_einsum
 from ..system.system import System
 from .. import formula
 from ..grid import KpointBZparallel, KpointBZtetra

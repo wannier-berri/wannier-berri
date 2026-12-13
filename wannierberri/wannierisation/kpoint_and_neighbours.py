@@ -1,7 +1,8 @@
 from functools import cached_property
 
 import scipy
-from ..utility import cached_einsum, get_max_eig, orthogonalize
+from ..utility import get_max_eig, orthogonalize
+from ..cached_einsum import cached_einsum
 import numpy as np
 
 

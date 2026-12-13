@@ -39,7 +39,8 @@
 
 import numpy as np
 import os
-from ..utility import cached_einsum, hermitize, time_now_iso
+from ..utility import hermitize, time_now_iso
+from ..cached_einsum import cached_einsum
 
 
 def hlp():

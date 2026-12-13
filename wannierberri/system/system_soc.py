@@ -5,7 +5,7 @@ import numpy as np
 
 from ..symmetry.point_symmetry import PointGroup
 
-from ..utility import cached_einsum
+from ..cached_einsum import cached_einsum
 from ..fourier.rvectors import Rvectors
 from ..w90files.soc import SOC
 

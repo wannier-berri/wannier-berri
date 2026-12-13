@@ -4,7 +4,8 @@ import numpy as np
 from pytest import approx
 import pytest
 from wannierberri.formula.covariant import _spin_velocity_einsum_opt
-from wannierberri.utility import cached_einsum, vectorize, arr_to_string, normalize_type, optimized_einsum_dict
+from wannierberri.utility import vectorize, arr_to_string, normalize_type
+from wannierberri.cached_einsum import cached_einsum, optimized_einsum_dict
 from wannierberri.symmetry.sawf import SymmetrizerSAWF
 from .common import ROOT_DIR
 import os

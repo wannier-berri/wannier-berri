@@ -14,7 +14,8 @@ from ..data_K.data_K_R import Data_K_R
 from ..data_K.data_K_soc import Data_K_soc
 from ..result import EnergyResult
 from ..symmetry.point_symmetry import transform_ident, transform_trans
-from ..utility import cached_einsum, hermitize
+from ..utility import hermitize
+from ..cached_einsum import cached_einsum
 
 
 def _bond_average(x):

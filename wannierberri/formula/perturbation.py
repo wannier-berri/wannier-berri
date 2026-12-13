@@ -1,6 +1,7 @@
 import numpy as np
 from .formula import Formula_ln, Matrix_ln
-from ..utility import alpha_A, beta_A, cached_einsum
+from ..utility import alpha_A, beta_A
+from ..cached_einsum import cached_einsum
 from ..symmetry.point_symmetry import transform_ident
 import logging
 logger = logging.getLogger(__name__)
