@@ -1,6 +1,7 @@
 import numpy as np
 import abc
 import functools
+from operator import index
 import warnings
 from ..utility import Gaussian, Lorentzian, FermiDirac
 from ..cached_einsum import cached_einsum
@@ -406,17 +407,47 @@ class OpticalConductivity(DynamicCalculator):
 ###############################
 
 
+_SHC_AXIS_MAP = {"x": 0, "y": 1, "z": 2}
+
+
+def _parse_shc_component(component):
+    message = (
+        "component must be a 3-character string of 'x', 'y', 'z' or "
+        f"three 0-based integer indices in {{0, 1, 2}}; got {component!r}"
+    )
+    if isinstance(component, str):
+        lower = component.lower()
+        if len(lower) == 3 and all(ch in _SHC_AXIS_MAP for ch in lower):
+            return tuple(_SHC_AXIS_MAP[ch] for ch in lower)
+        raise ValueError(message)
+    try:
+        items = tuple(component)
+        if any(isinstance(i, (bool, np.bool_)) for i in items):
+            raise TypeError(message)
+        indices = tuple(index(i) for i in items)
+    except TypeError as exc:
+        raise ValueError(message) from exc
+    if len(indices) != 3 or any(i not in (0, 1, 2) for i in indices):
+        raise ValueError(message)
+    return indices
+
+
 class Formula_SHC(Formula):
 
-    def __init__(self, data_K, SHC_type='ryoo', shc_abc=None, **parameters):
+    def __init__(self, data_K, SHC_type='ryoo', component=None, shc_abc=None, **parameters):
+        if shc_abc is not None:
+            raise ValueError(
+                "shc_abc has been removed because it used 1-based indexing; "
+                "use 0-based component=... (e.g. 'xyz' or (0, 1, 2)) instead; "
+                f"got shc_abc={shc_abc!r}"
+            )
         super().__init__(data_K, **parameters)
         A = SpinVelocity(data_K, SHC_type, external_terms=self.external_terms).matrix
         B = -1j * data_K.get_A_H(external_terms=self.external_terms)
         self.imAB = np.imag(A[:, :, :, :, None, :] * B.swapaxes(1, 2)[:, :, :, None, :, None])
         self.ndim = 3
-        if shc_abc is not None:
-            assert len(shc_abc) == 3
-            a, b, c = (x - 1 for x in shc_abc)
+        if component is not None:
+            a, b, c = _parse_shc_component(component)
             self.imAB = self.imAB[:, :, :, a, b, c]
             self.ndim = 0
         self.transformTR = transform_ident
@@ -431,17 +462,46 @@ class SHC(DynamicCalculator):
     the Berry connection. It is symmetrized as a quantity even under time reversal.
 
     Without time-reversal symmetry, the intraband (relaxation-time) term is not included. Its static limit is given
-    by :class:`~wannierberri.calculators.static.SpinOhmic_FermiSurf`."""
+    by :class:`~wannierberri.calculators.static.SpinOhmic_FermiSurf`.
+
+    ``component`` optionally selects a single Cartesian component (current, electric field, spin) as a 3-letter
+    string (e.g. ``"xyz"``) or three 0-based integers in ``{0, 1, 2}``. By default, component selection requires
+    ``use_irred_kpt=False`` and ``symmetrize=False``; for a symmetrized component in general, compute the full
+    tensor and slice it afterward. Pass ``allow_symmetrize_component=True`` to override this guard explicitly
+    (with a warning) when you know the selected component is invariant under the crystal point group.
+    """
 
     use_tetra_delta_12 = True
     use_tetra_reactive_12 = True
     use_tetra_occupation = True  # the occupations are needed for the principal-value part, too
 
-    def __init__(self, SHC_type="ryoo", shc_abc=None, **kwargs):
+    def __init__(self, SHC_type="ryoo", component=None, allow_symmetrize_component=False,
+                 shc_abc=None, **kwargs):
+        if shc_abc is not None:
+            raise ValueError(
+                "shc_abc has been removed because it used 1-based indexing; "
+                "use 0-based component=... (e.g. 'xyz' or (0, 1, 2)) instead; "
+                f"got shc_abc={shc_abc!r}"
+            )
+        if component is not None:
+            component = _parse_shc_component(component)
+            if allow_symmetrize_component:
+                warnings.warn(
+                    "allow_symmetrize_component=True treats the selected SHC component as a scalar "
+                    "during symmetrization and is only valid if that component is invariant under "
+                    "the crystal point group; in general, compute the full tensor and slice afterward.",
+                    UserWarning,
+                    stacklevel=2,
+                )
         super().__init__(**kwargs)
-        self.kwargs_formula.update(dict(SHC_type=SHC_type, shc_abc=shc_abc))
+        self._allow_symmetrize_component = bool(allow_symmetrize_component)
+        self.kwargs_formula.update(dict(SHC_type=SHC_type, component=component))
         self.Formula = Formula_SHC
         self.constant_factor = factors.factor_shc
+
+    @property
+    def allow_symmetrize(self):
+        return self.kwargs_formula["component"] is None or self._allow_symmetrize_component
 
     def factor_omega(self, E1, E2, tetra_delta_12=None,
                      tetra_reactive_12=None, occupation=None):
