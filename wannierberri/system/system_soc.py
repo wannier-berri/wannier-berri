@@ -5,9 +5,10 @@ import numpy as np
 
 from ..symmetry.point_symmetry import PointGroup
 
-from ..utility import cached_einsum
+from ..cached_einsum import cached_einsum
 from ..fourier.rvectors import Rvectors
 from ..w90files.soc import SOC
+from ..factors import factor_spin
 
 from .system_R import System_R
 import logging
@@ -45,7 +46,8 @@ class SystemSOC(System_R):
                  system_up,
                  system_down=None,
                  silent=True,
-                 cell=None
+                 cell=None,
+                 number_of_electrons=None,
                  ):
         self.needed_R_matrices = set()
         self.silent = silent
@@ -67,6 +69,14 @@ class SystemSOC(System_R):
                 f"Periodicities of up and down systems should match {system_up.periodic} != {system_down.periodic}"
             assert not system_up.is_phonon, "SystemSOC does not support phonons in down system"
 
+        if number_of_electrons is None:
+            if system_up.number_of_electrons is not None and system_down.number_of_electrons is not None:
+                self.number_of_electrons = system_up.number_of_electrons + system_down.number_of_electrons
+            else:
+                self.number_of_electrons = None
+        else:
+            self.number_of_electrons = number_of_electrons
+
 
         self.is_phonon = False
         self.num_wann_scalar = system_up.num_wann
@@ -87,6 +97,8 @@ class SystemSOC(System_R):
             self.set_cell(**cell)
         else:
             self.cell = None
+        self.Zeemann_B = None
+
 
     def swap_spin_channels(self):
         if self.nspin == 1:
@@ -140,19 +152,31 @@ class SystemSOC(System_R):
     def essential_properties(self):
         return super().essential_properties + ['cell']
 
-    def to_npz(self, path, extra_properties=(), exclude_properties=(), R_matrices=None, overwrite=True):
+    def set_Zeeman_spin(self, B):
+        "B is in Tesla"
+        self.Zeemann_B = np.array(B) * factor_spin
+        self.pointgroup = self.pointgroup.get_subgroup_preserving_mag_field(np.array(B))
+
+
+    def to_npz(self, path, extra_properties=(), exclude_properties=(), R_matrices=None,
+               overwrite=True, compressed=True):
         # if not self.silent:
         logger.info(f"Saving SystemSOC to {path}")
-        super().to_npz(path, extra_properties=extra_properties, exclude_properties=exclude_properties, R_matrices=R_matrices, overwrite=overwrite)
+        super().to_npz(path, extra_properties=extra_properties, exclude_properties=exclude_properties, R_matrices=R_matrices,
+                       overwrite=overwrite)
         if R_matrices is not None:
             R_matrices = set(R_matrices) - set(["overlap_up_down"])
-        self.system_up.to_npz(path=os.path.join(path, "system_up"), overwrite=overwrite, exclude_properties=exclude_properties, R_matrices=R_matrices)
+        self.system_up.to_npz(path=os.path.join(path, "system_up"),
+                              overwrite=overwrite, exclude_properties=exclude_properties,
+                              R_matrices=R_matrices, compressed=compressed)
         if self.nspin == 2:
-            self.system_down.to_npz(path=os.path.join(path, "system_down"), overwrite=overwrite, exclude_properties=exclude_properties, R_matrices=R_matrices)
+            self.system_down.to_npz(path=os.path.join(path, "system_down"),
+                                    overwrite=overwrite, exclude_properties=exclude_properties,
+                                    R_matrices=R_matrices, compressed=compressed)
 
     @property
     def has_soc(self):
-        logger.debug(f"checking hassoc, nspin={self.nspin}, XXR keys : {list(self._XX_R.keys())}")
+        logger.debug("checking hassoc, nspin=%s, XXR keys : %s", self.nspin, list(self._XX_R.keys()))
         if self.nspin == 2:
             return (self.has_R_mat_all(['dV_soc', 'overlap_up_down']) and
                     self.system_up.has_R_mat('dV_soc') and
@@ -280,7 +304,7 @@ class SystemSOC(System_R):
                     silent=True,
                 )
                 system_soc._XX_R, iRvec_new = symm_wann_up_down.symmetrize(XX_R=system_soc._XX_R)
-                logger.debug(f"system_soc has matrices {list(system_soc._XX_R.keys())} after symmetrization")
+                logger.debug("system_soc has matrices %s after symmetrization", list(system_soc._XX_R.keys()))
                 rvec.iRvec = iRvec_new
                 rvec.mp_grid = system_soc.rvec.mp_grid,
                 rvec.clear_cached()
@@ -288,7 +312,15 @@ class SystemSOC(System_R):
         system_soc.set_soc_axis(theta=theta, phi=phi, alpha_soc=alpha_soc, units=angle_units)
         return system_soc
 
-    def get_system_R(self, SOT=False):
+    def get_energy_range(self):
+        if self.system_down is None:
+            return self.system_up.get_energy_range()
+        else:
+            E_min_up, E_max_up = self.system_up.get_energy_range()
+            E_min_down, E_max_down = self.system_down.get_energy_range()
+            return min(E_min_up, E_min_down), max(E_max_up, E_max_down)
+
+    def get_system_R(self, SS=True, SOT=False):
         atoms_up = self.system_up.atom_centers_red
         atoms_down = self.system_down.atom_centers_red
         if atoms_up is not None and atoms_down is not None:
@@ -363,7 +395,7 @@ class SystemSOC(System_R):
         dVsoc[rvectors_map_list[1], 1, 1] = self.system_down.get_R_mat('dV_soc')
         dVsoc[rvectors_map_list[2], 0, 1] = self.get_R_mat('dV_soc')
         dVsoc[rvectors_map_list[3], 1, 0] = self.get_R_mat('dV_soc').conj().swapaxes(1, 2)
-        for key in list(self.system_up._XX_R.keys()) + ["SS"] + (["SOT"] of SOT else []):
+        for key in list(self.system_up._XX_R.keys()) + (["SS"] if SS else []) + (["SOT"] of SOT else []):
             if key == "dV_soc":
                 continue
             if key not in ["SS", "SOT"]:
@@ -401,6 +433,8 @@ class SystemSOC(System_R):
                 matrix[rvectors_map_list[0], ::2, ::2] += self.system_up.get_R_mat(key)
                 matrix[rvectors_map_list[1], 1::2, 1::2] += self.system_down.get_R_mat(key)
             system_R.set_R_mat(key, matrix)
+        if self.Zeemann_B is not None:
+            system_R.set_R_mat('Ham', system_R.get_R_mat('SS') @ self.Zeemann_B, add=True)
 
         def interleave(a, b):
             res = []

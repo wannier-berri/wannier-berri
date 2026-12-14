@@ -123,12 +123,13 @@ class EnergyResult(Result):
             smoothers = [smoothers]
         assert len(smoothers) == self.N_energies
         self.smoothers = [(VoidSmoother() if s is None else s) for s in smoothers]
+        self.__dict__.pop("dataSmooth", None)
 
     @cached_property
     def dataSmooth(self):
         data_tmp = self.data.copy()
         for i in range(self.N_energies - 1, -1, -1):
-            data_tmp = self.smoothers[i](self.data, axis=i)
+            data_tmp = self.smoothers[i](data_tmp, axis=i)
         return data_tmp
 
     def mul_array(self, other, axes=None):
@@ -216,6 +217,7 @@ class EnergyResult(Result):
 
     def add(self, other):
         self.data += other.data
+        self.__dict__.pop("dataSmooth", None)
 
     def __sub__(self, other):
         return self + (-1) * other
@@ -260,6 +262,8 @@ class EnergyResult(Result):
             **energ)
 
     def savedata(self, name, prefix, suffix, i_iter):
+        if prefix is None:
+            return
         suffix = "-" + suffix if len(suffix) > 0 else ""
         prefix = prefix + "-" if len(prefix) > 0 else ""
         filename = prefix + name + suffix + f"_iter-{i_iter:04d}"

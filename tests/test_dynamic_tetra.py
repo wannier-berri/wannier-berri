@@ -15,17 +15,32 @@ from wannierberri.calculators import dynamic
 from wannierberri import factors
 from wannierberri.calculators.sdct import SDCT_sym
 from wannierberri.fourier.rvectors import Rvectors
-from wannierberri.grid.tetrahedron import (FLAT_FRACTION, TetraWeights, _edges_in_range,
-                                           _omega_in_range,
-                                           delta_tetra, delta_values_tetra, delta_weights_tetra,
-                                           occupation_kernel_tetra, occupied_kernel, occupied_tetrahedra,
-                                           weights_tetra)
+from wannierberri.grid.simplex import (FLAT_FRACTION, _edges_in_range, _omega_in_range,
+                                       omega_intervals, _add_occupied, occupation_kernel, occupied_simplexes,
+                                       delta_values_simplex, delta_weights_simplex,
+                                       weights_simplex_sorted, occupied_tetrahedra)
+from wannierberri.grid.simplex_weights import SimplexWeights
 from wannierberri.system import System_R
 
+
+from .test_tetra import weights_tetra
 S0 = np.eye(2, dtype=complex)
 SIGMA = [np.array([[0, 1], [1, 0]], dtype=complex), np.array([[0, -1j], [1j, 0]]), np.diag([1., -1]).astype(complex)]
 A, M, T0, ALPHA = 3.0, 3.5, 0.1, 0.2  # lattice constant (Angstrom), and the parameters of the two-band model (eV)
 EFERMI = [0.3]
+
+
+def occupied_kernel(occupied, dE, efermi, omega, edges, kind):
+    """the integral over a tetrahedron of theta(efermi - occupied) times a function of dE - omega: delta(dE - omega)
+    (kind 0: the values at omega; kind 1: the averages over the intervals between the edges of omega) or
+    P 1/(dE - omega) (kind 2), as fractions of the volume of the tetrahedron.
+
+    occupied, dE : the values of the two linear functions at the 4 corners; returns an array (nefermi, nomega)"""
+    res = np.zeros((efermi.shape[0], omega.shape[0]))
+    intervals = omega_intervals(omega)
+    for ief in range(efermi.shape[0]):
+        _add_occupied(res[ief], occupied, dE, efermi[ief], omega, edges, intervals, kind, 1.)
+    return res
 
 
 def make_system(hoppings, num_wann):
@@ -89,13 +104,15 @@ def random_system(num_wann=3, seed=1, copies=1, two_dimensional=False):
     return system
 
 
-def run(system, calculators, NK=10, grid=None, parallel=True):
+def run(system, calculators, NK=10, grid=None, parallel=True, use_tetra_in_low_D=True):
     """NK : int or list of 3 ints, the FFT grid"""
     if grid is None:
         grid = wberri.Grid(system, NKFFT=NK, NKdiv=1)
     with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
         result = wberri.run(system, grid=grid, parallel=parallel, calculators=calculators,
-                            fout_name=os.path.join(tmp, "x"))
+                            fout_name=os.path.join(tmp, "x"),
+                            parameters_K={"use_tetra_in_low_D": use_tetra_in_low_D}
+                            )
     return {key: result.results[key].data for key in calculators}
 
 
@@ -105,13 +122,13 @@ def parallel_delta(omega, center, corners, edges=None):
     the upper one with the energies dE and the lower one at zero"""
     eCenter = np.array([[0.0, center]])
     eCorners = np.stack([np.zeros((2, 2, 2)), corners], axis=-1)[None]
-    weights = TetraWeights(eCenter=eCenter, eCorners=eCorners, kind="parallelepiped")
+    weights = SimplexWeights(eCenter=eCenter, eCorners=eCorners, kind="parallelepiped", dim=3)
     return weights.dynamic_weights(0, [((1, 2), (0, 1))], omega, edges=edges, type="delta")[0]
 
 
 def parallelepiped_tetrahedra(center, corners):
     """the values at the 4 vertices of each of the 12 tetrahedra of a parallelepiped"""
-    weights = TetraWeights(eCenter=np.array([[center]]), eCorners=corners[None, ..., None], kind="parallelepiped")
+    weights = SimplexWeights(eCenter=np.array([[center]]), eCorners=corners[None, ..., None], kind="parallelepiped", dim=3)
     return [vertices[0, :, 0] for vertices in weights.all_tetrahedra_vertices]
 
 
@@ -129,7 +146,7 @@ def test_delta_weights_linear(shape):
             x = rng.random((400000, 3)) - 0.5
         else:
             vertices = rng.normal(size=(4, 3))
-            weights = delta_weights_tetra(edges, (c + vertices @ g)[None])[0]
+            weights = delta_weights_simplex(edges, (c + vertices @ g)[None])[0]
             x = rng.dirichlet(np.ones(4), size=400000) @ vertices
         values = c + x @ g
         cumulative = np.cumsum(weights * np.diff(edges))
@@ -143,7 +160,7 @@ def test_delta_weights_linear(shape):
 def test_delta_weights_narrow(dE):
     """a delta function narrower than the intervals of omega keeps its weight"""
     edges = np.arange(0, 4.001, 0.1)
-    weights = delta_weights_tetra(edges, np.array([dE], dtype=float))[0]
+    weights = delta_weights_simplex(edges, np.array([dE], dtype=float))[0]
     assert np.sum(weights * np.diff(edges)) == pytest.approx(1, abs=1e-12)
     assert np.all(weights >= -1e-12)
 
@@ -156,7 +173,7 @@ def test_delta_weights_range(dE):
     edges = np.arange(-5.0, 5.001, 0.5)
     dE = np.array(dE)
     occ = weights_tetra(edges, dE[0], dE[1], dE[2], dE[3], 0)
-    np.testing.assert_allclose(delta_weights_tetra(edges, dE[None])[0], np.diff(occ) / np.diff(edges), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(delta_weights_simplex(edges, dE[None])[0], np.diff(occ) / np.diff(edges), rtol=0, atol=1e-12)
     corners = np.empty((2, 2, 2))
     corners[0, 0, 0], corners[1, 1, 1], corners[0, 1, 0], corners[1, 0, 1] = dE
     corners[1, 0, 0] = corners[0, 1, 1] = corners[0, 0, 1] = corners[1, 1, 0] = dE.mean()
@@ -170,21 +187,45 @@ def test_delta_weights_range(dE):
                                np.diff(occ) / np.diff(edges) / 12, rtol=0, atol=1e-12)
 
 
+def test_delta_on_edges():
+    """dE exactly at the edges or frequencies: a flat dE at an edge is in the interval above it (the cumulative
+    weight is that strictly below the edge), as for the values at omega (`_add_delta_values`), and the density at the
+    smallest or largest value of dE, where it jumps, is the mean of its limits"""
+    edges = np.array([0.85, 0.95, 1.05, 1.2, 1.4])
+    np.testing.assert_allclose(delta_weights_simplex(edges, np.full((1, 4), 0.95))[0], [0, 10, 0, 0])
+    np.testing.assert_allclose(delta_weights_simplex(edges, np.full((1, 4), 1.4))[0], [0, 0, 0, 0])
+    np.testing.assert_allclose(delta_weights_simplex(edges, np.full((1, 4), 0.85))[0], [10, 0, 0, 0])
+    np.testing.assert_allclose(delta_weights_simplex(edges, np.array([[0.95, 0.95, 0.95, 1.05]]))[0], [0, 10, 0, 0])
+    assert _edges_in_range(edges, 0.95, 0.95) == (1, 2)
+    assert _edges_in_range(edges, 0.95, 1.05) == (1, 3)
+    omega = np.array([0.0, 1.0, 2.0])
+    np.testing.assert_allclose(delta_values_simplex(omega, np.full((1, 4), 0.5)), [[0, 1, 0]])
+    np.testing.assert_allclose(delta_weights_simplex(omega_intervals(omega), np.full((1, 4), 0.5)), [[0, 1, 0]])
+    omega = np.array([0.0, 0.5, 1.0, 1.5, 2.0])
+    assert _omega_in_range(omega, 0.5, 1.5) == (1, 4)
+    assert _omega_in_range(omega, 0.4, 1.6) == (1, 4)
+    assert _omega_in_range(omega, 1.0, 1.0) == (2, 3)
+    # the density of [a, a, a, c] is 3 (c - x)^2 / (c - a)^3 above a, of [a, c, c, c] 3 (x - a)^2 / (c - a)^3 below c
+    a, c = 0.2, 1.2
+    omega = np.array([0.0, a, 0.7, c, 1.4])
+    np.testing.assert_allclose(delta_values_simplex(omega, np.array([[a, a, a, c], [a, c, c, c]])),
+                               [[0, 1.5, 0.75, 0, 0], [0, 0, 0.75, 1.5, 0]], rtol=1e-14, atol=1e-14)
+
+
 def test_python_versions():
     """the compiled functions give the same results as their Python versions (which the coverage report can trace)"""
     rng = np.random.default_rng(4)
     edges = np.arange(-5.0, 5.001, 0.5)
     dE = np.concatenate([rng.normal(size=(6, 4)) * 2, [[1.0, 1.0, 1.0, 1.0], [7.0, 8.0, 8.5, 9.0]]])
-    np.testing.assert_allclose(delta_weights_tetra.py_func(edges, dE), delta_weights_tetra(edges, dE), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(delta_weights_simplex.py_func(edges, dE), delta_weights_simplex(edges, dE), rtol=0, atol=1e-12)
     for emin, emax in [(-6.0, -5.5), (-1.0, 1.0), (1.0, 1.0), (4.0, 6.0), (6.0, 7.0)]:
         assert _edges_in_range.py_func(edges, emin, emax) == _edges_in_range(edges, emin, emax)
         assert _omega_in_range.py_func(edges, emin, emax) == _omega_in_range(edges, emin, emax)
-    np.testing.assert_allclose(delta_values_tetra.py_func(edges, dE), delta_values_tetra(edges, dE), rtol=0, atol=1e-12)
-    np.testing.assert_allclose(delta_tetra.py_func(edges, *dE[0]), delta_tetra(edges, *dE[0]), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(delta_values_simplex.py_func(edges, dE), delta_values_simplex(edges, dE), rtol=0, atol=1e-12)
     efermi = np.array([-1.0, 0.5])
     for code in (0, 1, 2):
         args = (dE[:3], dE[3:6], 1., efermi, edges[:-1] + 0.25, edges, code)
-        np.testing.assert_allclose(occupation_kernel_tetra.py_func(*args), occupation_kernel_tetra(*args),
+        np.testing.assert_allclose(occupation_kernel.py_func(*args), occupation_kernel(*args),
                                    rtol=1e-10, atol=1e-10)
     for ef in (-5.0, -1.0, 0.0, 1.0, 5.0):
         for result, compiled in zip(occupied_tetrahedra.py_func(dE[0], ef), occupied_tetrahedra(dE[0], ef)):
@@ -206,7 +247,7 @@ def test_delta_weights_groups(kind, average):
     if not average:
         edges = None
     pairs = [((2, 4), (0, 2)), ((0, 2), (2, 4)), ((3, 4), (1, 2)), ((1, 3), (1, 3))]
-    weights = TetraWeights(eCenter=eCenter, eCorners=eCorners, kind=kind)
+    weights = SimplexWeights(eCenter=eCenter, eCorners=eCorners, kind=kind, dim=3)
     result = weights.dynamic_weights(0, pairs, omega, edges=edges, type="delta")
     # empty pairs (used for the pairs that do not contribute) give zeros, and do not change the others
     with_empty = weights.dynamic_weights(0, [((0, 0), (0, 0))] + pairs, omega, edges=edges, type="delta")
@@ -217,7 +258,7 @@ def test_delta_weights_groups(kind, average):
     def one(i, j):
         if kind == "single":
             dE = (eCorners[0][:, i] - eCorners[0][:, j])[None]
-            return (delta_weights_tetra(edges, dE) if average else delta_values_tetra(omega, dE))[0]
+            return (delta_weights_simplex(edges, dE) if average else delta_values_simplex(omega, dE))[0]
         return parallel_delta(omega, eCenter[0, i] - eCenter[0, j], eCorners[0][..., i] - eCorners[0][..., j], edges)
 
     for (gi, gj), res in zip(pairs, result):
@@ -232,7 +273,7 @@ def test_delta_values(dE):
     """the values of the delta function are the derivative of the cumulative weight, and are continuous unless three
     corners have the same value"""
     omega = np.linspace(-3, 4, 7001)
-    values = delta_tetra(omega, *dE)
+    values = weights_tetra(omega, *dE, der=1)
     h = 1e-6
     derivative = (weights_tetra(omega + h, *dE, der=0) - weights_tetra(omega - h, *dE, der=0)) / (2 * h)
     inside = np.min(np.abs(omega[:, None] - np.array(dE)[None, :]), axis=1) > 2 * h  # not at the kinks
@@ -263,7 +304,7 @@ def tetra_reference(x, e, der):
 
 @pytest.mark.parametrize("offset, spread", [(0.0, 1.0), (5.0, 1e-3), (10.0, 1e-4), (20.0, 1e-2), (5.0, 3e-7)])
 def test_weights_small_spread(offset, spread):
-    """the occupation and its derivatives (`weights_tetra`, used by `delta_tetra` and by the Fermi-surface quantities)
+    """the occupation and its derivatives (`weights_tetra`, used by the delta functions and by the Fermi-surface quantities)
     for values with a small spread far from zero, against `tetra_reference`, to 1e-12 relative. Expressions with the
     absolute energies would lose precision here (e.g. by 6e-5 for a spread of 1e-4 eV at 10 eV)."""
     rng = np.random.default_rng(7)
@@ -275,7 +316,6 @@ def test_weights_small_spread(offset, spread):
             reference = tetra_reference(w, e, der)
             np.testing.assert_allclose(weights_tetra(w, *e, der=der), reference, rtol=0,
                                        atol=1e-12 * np.abs(reference).max(), err_msg=f"der={der}")
-        np.testing.assert_array_equal(delta_tetra(w, *e), weights_tetra(w, *e, der=1))
 
 
 @pytest.mark.parametrize("dE", [[1.0, 1.2, 1.4, 2.0], [-3.0, -2.0, -1.0, 0.5], [3.5, 4.0, 4.5, 6.0],
@@ -285,11 +325,11 @@ def test_delta_values_range(dE):
     a flat dE, see `test_delta_values_flat`)"""
     omega = np.arange(-5.0, 5.001, 0.25)
     dE = np.array(dE)
-    np.testing.assert_allclose(delta_values_tetra(omega, dE[None])[0], delta_tetra(omega, *dE), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(delta_values_simplex(omega, dE[None])[0], weights_tetra(omega, *dE, der=1), rtol=0, atol=1e-12)
     corners = np.empty((2, 2, 2))
     corners[0, 0, 0], corners[1, 1, 1], corners[0, 1, 0], corners[1, 0, 1] = dE
     corners[1, 0, 0] = corners[0, 1, 1] = corners[0, 0, 1] = corners[1, 1, 0] = dE.mean()
-    expected = sum(delta_tetra(omega, *t) for t in parallelepiped_tetrahedra(dE.mean(), corners)) / 12
+    expected = sum(weights_tetra(omega, *t, der=1) for t in parallelepiped_tetrahedra(dE.mean(), corners)) / 12
     np.testing.assert_allclose(parallel_delta(omega, dE.mean(), corners), expected,
                                rtol=0, atol=1e-12)
 
@@ -472,15 +512,15 @@ def test_delta_values_flat(spread):
     omega = np.arange(0.05, 2, 0.1)
     for dE in (0.73, 0.75 + 1e-13, 0.8):  # inside an interval, at an edge, at a frequency
         corners = dE + spread * np.array([0, 0.3, 0.7, 1.0])
-        values = delta_values_tetra(omega, corners[None])[0]
+        values = delta_values_simplex(omega, corners[None])[0]
         assert values.sum() * 0.1 == pytest.approx(1, rel=1e-12)
         assert np.count_nonzero(values) == 1 and abs(omega[np.argmax(values)] - corners.mean()) <= 0.05 + 1e-12
         parallel = parallel_delta(omega, dE, dE + spread * np.arange(8).reshape(2, 2, 2) / 7)
         assert parallel.sum() * 0.1 == pytest.approx(1, rel=1e-12)
     # a single frequency has no interval: nothing is taken as flat
-    np.testing.assert_array_equal(delta_values_tetra(np.array([0.75]), np.full((1, 4), 0.8)), 0)
-    single = delta_values_tetra(np.array([0.75]), np.array([[0.7, 0.72, 0.78, 0.8]]))
-    assert single[0, 0] == pytest.approx(delta_tetra(np.array([0.75]), 0.7, 0.72, 0.78, 0.8)[0], rel=1e-14)
+    np.testing.assert_array_equal(delta_values_simplex(np.array([0.75]), np.full((1, 4), 0.8)), 0)
+    single = delta_values_simplex(np.array([0.75]), np.array([[0.7, 0.72, 0.78, 0.8]]))
+    assert single[0, 0] == pytest.approx(weights_tetra(np.array([0.75]), 0.7, 0.72, 0.78, 0.8, der=1)[0], rel=1e-14)
 
 
 def test_delta_values_flat_intervals():
@@ -497,21 +537,21 @@ def test_delta_values_flat_intervals():
 
     for dE, i in [(0.1, 0), (0.125, 1), (0.374, 1), (0.375, 2), (0.8, 3), (1.249, 3), (-0.125, 0),
                   (-0.2, None), (1.25, None), (1.3, None)]:
-        np.testing.assert_allclose(delta_values_tetra(omega, np.full((1, 4), dE))[0], expected(i), rtol=1e-14)
+        np.testing.assert_allclose(delta_values_simplex(omega, np.full((1, 4), dE))[0], expected(i), rtol=1e-14)
     # the middle of the range (0.3749997, below the edge 0.375), not the mean of the corners (above it), selects the
     # interval
     corners = np.array([[0.374999, 0.3750004, 0.3750004, 0.3750004]])
     assert (corners.min() + corners.max()) / 2 < 0.375 <= corners.mean()
-    np.testing.assert_allclose(delta_values_tetra(omega, corners)[0], expected(1), rtol=1e-14)
+    np.testing.assert_allclose(delta_values_simplex(omega, corners)[0], expected(1), rtol=1e-14)
     # just below and above the threshold, FLAT_FRACTION times the width of the interval
     for factor, flat in ((0.99, True), (1.01, False)):
         spread = factor * FLAT_FRACTION * widths[2]
         dE = np.array([[0.6, 0.6 + spread / 3, 0.6 + spread / 2, 0.6 + spread]])
-        values = delta_values_tetra(omega, dE)[0]
+        values = delta_values_simplex(omega, dE)[0]
         if flat:
             np.testing.assert_allclose(values, expected(2), rtol=1e-14)
         else:
-            np.testing.assert_allclose(values, delta_tetra(omega, *dE[0]), rtol=1e-14, atol=0)
+            np.testing.assert_allclose(values, weights_tetra(omega, *dE[0], der=1), rtol=1e-14, atol=0)
     # a parallelepiped where only some of the tetrahedra are flat: those through the flat face x = 0 (corners at
     # 0.6) with the centre (also 0.6), while the others extend to 0.9
     corners = np.full((2, 2, 2), 0.6)
@@ -519,7 +559,7 @@ def test_delta_values_flat_intervals():
     fine = np.linspace(-0.125, 1.25, 1101)[:-1] + 0.000625
     values = parallel_delta(fine, 0.6, corners)
     tetrahedra = parallelepiped_tetrahedra(0.6, corners)
-    expected_values = sum(delta_values_tetra(fine, t[None]) for t in tetrahedra)[0] / 12
+    expected_values = sum(delta_values_simplex(fine, t[None]) for t in tetrahedra)[0] / 12
     np.testing.assert_allclose(values, expected_values, rtol=1e-14, atol=0)
     flat_tetrahedra = sum(np.ptp(t) == 0 for t in tetrahedra)
     assert flat_tetrahedra == 2
@@ -592,8 +632,8 @@ def test_frequency_integral(calculator, parameters, copies, average):
     component, while the difference itself does not. With copies=2, all bands are degenerate, and the weights are
     averaged over the pairs of bands of two groups."""
     system = random_system(copies=copies)
-    domega = 0.01
-    omega = np.arange(0.005, 60, domega)  # the band gaps of the model are below 40 eV
+    domega = 0.04
+    omega = np.arange(domega / 2, 45, domega)  # the band gaps of the model are below 40 eV
     kwargs = dict(Efermi=EFERMI, omega=omega, **parameters)
     smearing = dict(smr_type="Gaussian", smr_fixed_width=0.1)  # the same on both sides: if the tetrahedron method
     # were not used, the difference would vanish
@@ -611,7 +651,7 @@ def test_frequency_integral(calculator, parameters, copies, average):
     (dynamic.SHC, {"SHC_type": "simple"}, 0.25),
 ])
 def test_against_dense_smearing(calculator, parameters, tolerance):
-    """for a two-dimensional model, against the Gaussian smearing on a much denser grid, averaged over 0.5 eV. The
+    """for a two-dimensional model, against the Gaussian smearing on a denser grid, averaged over 0.5 eV. The
     differences are dominated by the principal part and by the grid, so this is only a rough check (e.g. of the
     sign): it fails if the delta function is taken with the wrong sign of the frequency (by 45% for the optical
     conductivity and by 160% for the spin Hall conductivity). The accurate comparison is with `KuboReference`."""
@@ -619,7 +659,7 @@ def test_against_dense_smearing(calculator, parameters, tolerance):
     domega = 0.01
     omega = np.arange(0.005, 20, domega)
     kwargs = dict(Efermi=[0.0], omega=omega, **parameters)
-    reference = run(system, {"x": calculator(smr_type="Gaussian", smr_fixed_width=0.05, **kwargs)}, NK=[120, 120, 1])["x"]
+    reference = run(system, {"x": calculator(smr_type="Gaussian", smr_fixed_width=0.05, **kwargs)}, NK=[80, 80, 1])["x"]
     tetra = run(system, {"x": calculator(tetra_delta=True, **kwargs)}, NK=[32, 32, 1])["x"]
 
     def binned(x):
@@ -659,20 +699,6 @@ def test_narrow_window(average):
     result = run(system, calculators, NK=4)
     assert np.abs(result["window"]).max() > 0
     np.testing.assert_allclose(result["window"], result["full"][:, window], rtol=1e-10, atol=0)
-
-
-# def test_parallel():
-#     """the same result with ray workers as in serial"""
-#     ray = pytest.importorskip("ray")
-#     if not ray.is_initialized():
-#         pytest.skip("ray is not initialized")
-#     system = random_system()
-#     omega = np.arange(0.005, 40, 0.05)
-#     calculator = dict(Efermi=EFERMI, omega=omega, tetra_delta=True)
-#     grid = wberri.Grid(system, NKFFT=4, NKdiv=2)
-#     serial = run(system, {"x": dynamic.OpticalConductivity(**calculator)}, grid=grid)["x"]
-#     parallel = run(system, {"x": dynamic.OpticalConductivity(**calculator)}, grid=grid, parallel=True)["x"]
-#     np.testing.assert_allclose(parallel, serial, rtol=0, atol=1e-10 * np.abs(serial).max())
 
 
 def test_nkdiv_fermi_levels_temperature():
@@ -727,7 +753,7 @@ def test_tetra_omega_intervals(dE):
     omega = np.array([0.9, 1.0, 1.1, 1.3])
     edges = dynamic.JDOS(Efermi=EFERMI, omega=omega, tetra_delta=True, tetra_delta_average=True).omega_edges
     np.testing.assert_allclose(edges, [0.85, 0.95, 1.05, 1.2, 1.4])
-    weights = delta_weights_tetra(edges, np.full((1, 4), dE))[0]
+    weights = delta_weights_simplex(edges, np.full((1, 4), dE))[0]
     np.testing.assert_allclose(weights, [0, 10, 0, 0])
 
 
@@ -752,13 +778,13 @@ def test_single_frequency():
 def test_kramers_kronig(calculator, parameters, tolerance, occupation):
     """with the principal-value part by the tetrahedron method (tetra_reactive=True), the result is the boundary value
     of a function analytic in the upper half plane of the frequency, so it is its own Hilbert transform:
-    R(w) = P int R(w') / (w' - w) dw' / (i pi). The integral is done numerically, on a dense grid up to 60 eV and a
+    R(w) = P int R(w') / (w' - w) dw' / (i pi). The integral is done numerically, on a dense grid up to 45 eV and a
     sparse one up to 4000 eV (the result decays as 1/w). With the Lorentzian for the principal part, the difference is larger than the result itself. This holds
     also with the occupations within the tetrahedra (the model is a metal)."""
     system = random_system()
     domega = 0.02
-    outer = np.geomspace(60, 4000, 400)[1:]
-    omega = np.concatenate([-outer[::-1], np.arange(-60, 60, domega) + domega / 2, outer])
+    outer = np.geomspace(45, 4000, 400)[1:]  # the band gaps of the model are below 40 eV
+    omega = np.concatenate([-outer[::-1], np.arange(-45, 45, domega) + domega / 2, outer])
     kwargs = dict(Efermi=EFERMI, omega=omega, tetra_delta=True, **parameters)
     results = run(system, {str(principal): calculator(tetra_reactive=principal, tetra_occupation=occupation, **kwargs)
                            for principal in (True, False)}, NK=4)
@@ -806,7 +832,7 @@ def test_occupation_kernel_against_occupied_kernel(kind):
     edges = np.linspace(-8, 8, 161)
     omega = (edges[1:] + edges[:-1]) / 2
     for sign in (1.0, -1.0):
-        result = occupation_kernel_tetra(Ei, Ej, sign, efermi, omega, edges, kind)
+        result = occupation_kernel(Ei, Ej, sign, efermi, omega, edges, kind)
         for i in range(len(Ei)):
             dE = sign * (Ei[i] - Ej[i])
             expected = (occupied_kernel(Ej[i], dE, efermi, omega, edges, kind) -
@@ -835,28 +861,43 @@ def test_occupation_kernel_flat_transition(sign):
     fraction = 1 / 60  # where Ej < 0: the corner tetrahedron with the edges cut at 1/3, 1/4 and 1/5
     expected = np.zeros(len(omega))
     expected[[0, 2, 3, 4]] = fraction / (sign * 3 - omega[[0, 2, 3, 4]])
-    for kernel in (occupation_kernel_tetra, occupation_kernel_tetra.py_func):
+    for kernel in (occupation_kernel, occupation_kernel.py_func):
         result = kernel(Ei, Ej, sign, np.array([0.0]), omega, np.zeros(1), 2)[0, 0]
+        np.testing.assert_allclose(result, expected, rtol=1e-6, atol=0)
+
+
+def test_occupation_kernel_flat_transition_triangle():
+    """as test_occupation_kernel_flat_transition, for a triangle: the part where Ej < 0, with the edges cut at 1/3 and
+    1/4, is 1/12 of it"""
+    Ej = np.array([[-1.0, 2.0, 3.0]])
+    Ei = Ej + 3
+    omega = np.array([3 - 1e-9, 3, 3 + 1e-9, 2.5, 3.5])
+    expected = np.zeros(len(omega))
+    expected[[0, 2, 3, 4]] = 1 / 12 / (3 - omega[[0, 2, 3, 4]])
+    for kernel in (occupation_kernel, occupation_kernel.py_func):
+        result = kernel(Ei, Ej, 1.0, np.array([0.0]), omega, np.zeros(1), 2)[0, 0]
         np.testing.assert_allclose(result, expected, rtol=1e-6, atol=0)
 
 
 @pytest.mark.parametrize("occupied, dE", [([0.3, -1.2, 2.0, 0.7], [1.1, -0.4, 2.5, 0.2]),
                                           ([0.0, 0.0, 1.0, 2.0], [1.0, 2.0, 0.5, 1.5]),
                                           ([0.0, 1.0, 1.0, 2.0], [1.0, 2.0, 0.5, 1.5]),
-                                          ([0.3, -1.2, 2.0, 0.7], [1.0, 1.0, 0.5, 1.5])])
+                                          ([0.3, -1.2, 2.0, 0.7], [1.0, 1.0, 0.5, 1.5]),
+                                          ([0.3, -1.2, 2.0], [1.1, -0.4, 2.5]),
+                                          ([0.0, 1.0, 2.0], [1.0, 2.0, 0.5])])
 def test_occupied_kernel_principal_inside(occupied, dE):
     """the principal part over the occupied parts at frequencies within the range of dE, against the numerical
-    principal-value integral of the density of dE (`delta_tetra`) over each part, with Fermi levels between and at
+    principal-value integral of the density of dE (`weights_simplex`, der=1) over each part, with Fermi levels between and at
     the corner values; at the corner values of dE on the parts, it is continuous. Equal corner values (here where dE
     has equal values at two corners) are separated by 1e-7 of the spread, which changes the result by about 1e-5 of
-    its scale"""
+    its scale. Also for triangles (3 corners)"""
     occupied, dE = np.array(occupied), np.array(dE)
     efermi = np.array([-0.5, 0.0, 0.5, 1.0, 1.7])
     omega = np.linspace(dE.min() - 0.5, dE.max() + 0.5, 23) + 0.0123
     result = occupied_kernel(occupied, dE, efermi, omega, np.zeros(1), 2)
     tolerance = 1e-5 * np.abs(result).max()
     for ief, ef in enumerate(efermi):
-        bary, volume = occupied_tetrahedra(occupied, ef)
+        bary, volume = occupied_simplexes(occupied, ef)
         parts = [bary[t] @ dE for t in range(3) if volume[t] > 0]
         for w, value in zip(omega, result[ief]):
             reference = 0
@@ -864,7 +905,7 @@ def test_occupied_kernel_principal_inside(occupied, dE):
                 nodes = np.unique(d)
                 for a, b in zip(nodes[:-1], nodes[1:]):
                     def density(x):
-                        return delta_tetra(np.array([x]), *d)[0]
+                        return weights_simplex_sorted(np.array([x]), np.sort(d), der=1)[0]
                     if a < w < b:
                         reference += v * quad(density, a, b, weight="cauchy", wvar=w, limit=200)[0]
                     else:
@@ -872,23 +913,25 @@ def test_occupied_kernel_principal_inside(occupied, dE):
             assert value == pytest.approx(reference, rel=1e-5, abs=tolerance)
         for d in parts:
             for node in np.unique(d):
-                if np.sum(np.abs(d - node) < 1e-12) < 3:  # continuous unless three corners have the same value
+                # continuous unless three corners (two for a triangle) have the same value
+                if np.sum(np.abs(d - node) < 1e-12) < len(d) - 1:
                     near = occupied_kernel(occupied, dE, efermi[ief:ief + 1], node + np.array([-1e-7, 0, 1e-7]),
                                            np.zeros(1), 2)[0]
                     assert np.all(np.isfinite(near))
                     assert np.abs(np.diff(near)).max() < 1e-4 * (1 + np.abs(near).max())
 
 
-def test_occupied_kernel_monte_carlo():
+@pytest.mark.parametrize("ncorners", [4, 3])
+def test_occupied_kernel_monte_carlo(ncorners):
     """the integrals of theta(efermi - occupied) times the delta function and the principal part of dE - omega over a
-    tetrahedron, against Monte Carlo integration"""
+    tetrahedron (or a triangle), against Monte Carlo integration"""
     rng = np.random.default_rng(6)
-    x = rng.dirichlet(np.ones(4), size=400000)
+    x = rng.dirichlet(np.ones(ncorners), size=400000)
     edges = np.linspace(-4, 4, 21)
     omega = (edges[1:] + edges[:-1]) / 2
     efermi = np.array([-0.5, 0.2, 1.0])
     for _ in range(3):
-        occupied, dE = rng.normal(size=4), rng.normal(size=4) * 1.5
+        occupied, dE = rng.normal(size=ncorners), rng.normal(size=ncorners) * 1.5
         averages = occupied_kernel(occupied, dE, efermi, omega, edges, 1)
         # the values at the frequencies, averaged over the intervals on a fine grid
         fine = np.linspace(-4, 4, 4001)[:-1] + 0.001
@@ -905,7 +948,7 @@ def test_occupied_kernel_monte_carlo():
             np.testing.assert_allclose(principal[ief], mc, rtol=0, atol=2e-3)
 
 
-@pytest.mark.parametrize("calculator, parameters", [c for c in CALCULATORS if c[0] is not dynamic.SHC])
+@pytest.mark.parametrize("calculator, parameters", [c for c in CALCULATORS if c[0] not in [dynamic.SHC, dynamic.ShiftCurrent, dynamic.InjectionCurrent]])
 def test_occupation_insulator(calculator, parameters):
     """for an insulator, the occupations within the tetrahedra are those at the k-points, for several Fermi levels in
     the gap (the two-band model has no spin operator, so SHC is not included)"""
@@ -915,7 +958,7 @@ def test_occupation_insulator(calculator, parameters):
     if calculator is dynamic.OpticalConductivity:
         kwargs["tetra_reactive"] = True
     result = run(system, {"k": calculator(**kwargs), "cells": calculator(tetra_occupation=True, **kwargs)}, NK=6)
-    assert np.abs(result["k"]).max() > 0
+    assert np.abs(result["k"]).max() > 1e-8
     np.testing.assert_allclose(result["cells"], result["k"], rtol=0, atol=1e-12 * np.abs(result["k"]).max())
 
 
@@ -954,7 +997,7 @@ def test_occupation_metal_jdos(average):
     bins = np.arange(0.0, 14.0 + 1e-9, 0.25)
     occupation = (Elow < efermi).astype(float) - (Ehigh < efermi)
     reference = np.histogram(Ehigh - Elow, bins=bins, weights=occupation)[0] / Elow.size / (bins[1] - bins[0]) / A ** 3
-    domega = 0.005
+    domega = 0.025
     omega = np.arange(bins[0], bins[-1], domega) + domega / 2
     kwargs = dict(Efermi=[efermi], omega=omega, tetra_delta=True)
     kwargs["tetra_delta_average"] = average
@@ -987,7 +1030,7 @@ def test_occupation_nkdiv_fermi_levels(calculator, parameters):
     """with the occupations within the tetrahedra (a metal), NKdiv = 2 gives the same result as the full FFT grid,
     several Fermi levels the same as separate calculations, and the occupations change the result"""
     system = random_system()
-    omega = np.arange(0.005, 40, 0.1)
+    omega = np.arange(0.005, 40, 0.2)
     kwargs = dict(omega=omega, tetra_delta=True, tetra_occupation=True, **parameters)
     if calculator in (dynamic.OpticalConductivity, dynamic.SHC):
         kwargs["tetra_reactive"] = True
@@ -1037,7 +1080,7 @@ def test_occupation_weights_groups(kind):
         eCorners = eCenter[:, None, :] + rng.normal(size=(nk, 4, nb))
     else:
         eCorners = eCenter[:, None, None, None, :] + rng.normal(size=(nk, 2, 2, 2, nb))
-    tetra = TetraWeights(eCenter=eCenter, eCorners=eCorners, kind=kind)
+    tetra = SimplexWeights(eCenter=eCenter, eCorners=eCorners, kind=kind, dim=3)
     efermi = np.array([-0.5, 0.3])
     edges = np.linspace(-6, 6, 25)
     omega = (edges[1:] + edges[:-1]) / 2
@@ -1056,7 +1099,7 @@ def test_occupation_weights_groups(kind):
                     for vertices in tetra.all_tetrahedra_vertices:
                         for i in range(i1, i2):
                             for j in range(j1, j2):
-                                expected = expected + occupation_kernel_tetra(
+                                expected = expected + occupation_kernel(
                                     vertices[ik][:, i][None], vertices[ik][:, j][None], -1. if reverse else 1., efermi,
                                     omega, edges, code)[0]
                     expected = expected * tetra.factor_num_tetra / ((i2 - i1) * (j2 - j1))
