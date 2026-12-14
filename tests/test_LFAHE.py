@@ -159,4 +159,3 @@ def test_LFAHE_spin_kresolved_tabulator_all(system_Haldane_double, tmp_path, tet
     assert np.max(np.abs(tab_fsurf)) > 1e-6
     np.testing.assert_allclose(tab_lfahe, tab_fsea + tab_fsurf, atol=1e-10)
     np.testing.assert_allclose(tab_lfahe.mean(axis=0), res["lfahe"].data, atol=1e-10)
-
