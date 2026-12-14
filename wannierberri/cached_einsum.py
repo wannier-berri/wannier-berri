@@ -60,7 +60,7 @@ def einsum_mlc_lncd_mncd(A, B):
 
 
 def einsum_mlcd_lnc_mncd(A, B):
-    return np.ascontiguousarray(A.transpose(2, 3, 0, 1) @ np.ascontiguousarray(B.transpose(2, 0, 1))[:, None]).transpose(2, 3, 0, 1)
+    return np.asanyarray(np.ascontiguousarray(A.transpose(2, 3, 0, 1)) @ np.ascontiguousarray(B.transpose(2, 0, 1))[:, None]).transpose(2, 3, 0, 1)
 
 
 def einsum_mpc_pld_lnc_mncd(A, B, C):
