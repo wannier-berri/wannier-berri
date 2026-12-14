@@ -7,7 +7,8 @@
 #
 # Written by Stepan Tsirkin (University of the Basque Country)
 #    now at : Iniversity of Zurich
-from ..utility import cached_einsum, time_now_iso
+from ..utility import time_now_iso
+from ..cached_einsum import cached_einsum
 import numpy as np
 import logging
 logger = logging.getLogger(__name__)

@@ -4,7 +4,8 @@ import numpy as np
 from pytest import approx
 import pytest
 from wannierberri.formula.covariant import _spin_velocity_einsum_opt
-from wannierberri.utility import cached_einsum, vectorize, arr_to_string, normalize_type
+from wannierberri.utility import vectorize, arr_to_string, normalize_type
+from wannierberri.cached_einsum import cached_einsum, optimized_einsum_dict
 from wannierberri.symmetry.sawf import SymmetrizerSAWF
 from .common import ROOT_DIR
 import os
@@ -77,3 +78,19 @@ def test_normalize_type():
     symm = SymmetrizerSAWF.from_npz(sawf_path)
     assert isinstance(symm.spacegroup.number, int)
     assert isinstance(symm.spacegroup.number_str, str)
+
+
+@pytest.mark.parametrize("use_dot", [True, False])
+@pytest.mark.parametrize("subscripts", optimized_einsum_dict.keys())
+def test_cached_einsum(use_dot, subscripts):
+
+    nw = 10
+    nk = 10
+    subs = subscripts.split("->")[0].split(",")
+    key_to_dim = lambda c: nw if c in "nlmij" else nk if c == "k" else 3
+    dims = [[key_to_dim(c) for c in s] for s in subs]
+    for _ in range(4):
+        Arrays = [np.random.random(d) for d in dims]
+        C1 = cached_einsum(subscripts, *Arrays, use_dot=use_dot)
+        C2 = np.einsum(subscripts, *Arrays)
+        assert C1 == approx(C2)

@@ -4,7 +4,8 @@ import numpy as np
 from functools import cached_property, lru_cache
 from collections import defaultdict
 from .simplex import delta_values_simplex, delta_weights_simplex, reactive_values_simplex, occupation_kernel, weights_simplex_unsorted
-from ..utility import cached_einsum, weight_select_bands
+from ..utility import weight_select_bands
+from ..cached_einsum import cached_einsum
 
 
 @lru_cache

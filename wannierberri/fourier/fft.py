@@ -1,4 +1,4 @@
-from ..utility import cached_einsum
+from ..cached_einsum import cached_einsum
 from functools import cached_property
 from time import time
 
