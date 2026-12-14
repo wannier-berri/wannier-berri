@@ -22,6 +22,19 @@ class Identity(Formula_ln):
         return np.zeros((len(out), len(inn)))
 
 
+class TotalEnergy(Identity):
+
+    def __init__(self, data_K):
+        super().__init__(data_K)
+        self.E = data_K.E_K
+
+    def nn(self, ik, inn, out):
+        return np.diag(self.E[ik, inn])
+
+    def ln(self, ik, inn, out):
+        raise NotImplementedError()
+
+
 class Der2A(Formula_ln):
     def __init__(self, data_K):
         self.dD = DerDcov(data_K)
@@ -1005,6 +1018,14 @@ class NLDrude_Z_orb_Hplus(FormulaSum):
     def __init__(self, data_K, **kwargs_formula):
         term1 = FormulaProduct([Der3E(data_K), Morb_Hpm(data_K, sign=+1, **kwargs_formula)], name='Der3EHplus')
         term2 = FormulaProduct([Der2Morb(data_K, **kwargs_formula), data_K.covariant('Ham', commader=1)], name='Der2HplusVel')
+        super().__init__([term1, term2], [-1, 1], ['apsu', 'uaps'])
+
+
+class NLDrude_Z_morb(FormulaSum):
+
+    def __init__(self, data_K, **kwargs_formula):
+        term1 = FormulaProduct([Der3E(data_K), morb(data_K, **kwargs_formula)], name='Der3Emorb')
+        term2 = FormulaProduct([Der2morb(data_K, **kwargs_formula), data_K.covariant('Ham', commader=1)], name='Der2morbVel')
         super().__init__([term1, term2], [-1, 1], ['apsu', 'uaps'])
 
 
