@@ -94,6 +94,8 @@ class WannierData:
                           include_paw=True,
                           include_pseudo=True,
                           l_list=None,
+                          paw_setups=None,
+                          oam_paw_overlap=False,
                           bkvec=None):
         """
         Create a WannierData object from a bandstructure object
@@ -235,6 +237,8 @@ class WannierData:
         if "oam" in files:
             oam = OAM.from_bandstructure(bandstructure=bandstructure,
                                          l_list=l_list,
+                                         paw_setups=paw_setups,
+                                         paw_overlap=oam_paw_overlap,
                                          **kwargs_bandstructure)
             self.set_file('oam', oam)
         # TODO : use a cutoff ~100eV for symmetrizer
@@ -310,6 +314,7 @@ class WannierData:
                                       warning_threshold=0.01,
                                       nbands_upper_skip=8),
                   return_bandstructure=False,
+                  oam_paw_overlap=False,
                   return_paw=False,
                   use_disk=False,
                   IBstart=None,
@@ -345,8 +350,19 @@ class WannierData:
             except AttributeError:
                 setups = calculator.wfs.setups
             l_list = [l for setup in setups for l in setup.l_j]
+            paw_setups = []
+            for setup in setups:
+                S_jj = None
+                if oam_paw_overlap:  # radial overlap of the partial waves inside the largest cut-off radius
+                    rgd = setup.rgd
+                    gc = int(np.searchsorted(rgd.r_g, max(setup.rcut_j)))
+                    phi_jg = setup.data.phi_jg
+                    w_g = rgd.r_g[:gc] ** 2 * rgd.dr_g[:gc]
+                    S_jj = np.array([[np.sum(p1[:gc] * p2[:gc] * w_g) for p2 in phi_jg] for p1 in phi_jg])
+                paw_setups.append((list(setup.l_j), list(setup.n_j), S_jj))
         else:
             l_list = None
+            paw_setups = None
 
         files_from_bandstructure = [f for f in files if f not in ["soc"]]
         self = cls.from_bandstructure(bandstructure,
@@ -363,7 +379,9 @@ class WannierData:
                                 include_paw=include_paw,
                                 include_pseudo=include_pseudo,
                                 bkvec=bkvec,
-                                l_list=l_list
+                                l_list=l_list,
+                                paw_setups=paw_setups,
+                                oam_paw_overlap=oam_paw_overlap,
                                 )
         if return_bandstructure:
             if not return_paw:
