@@ -1,5 +1,6 @@
 import numpy as np
-from ..utility import alpha_A, beta_A, cached_einsum
+from ..utility import alpha_A, beta_A, hermitize1032
+from ..cached_einsum import cached_einsum
 from .formula import Formula_ln
 from ..symmetry.point_symmetry import transform_ident, transform_odd
 from .elementary import Eavln, DerDcov
@@ -40,8 +41,7 @@ class tildeFab(Formula_ln):
             #            summ += 1j * cached_einsum("mla,lnb->mnab", self.A.nl (ik,inn,out),Dln   )
             summ += -1 * cached_einsum("mla,lnb->mnab", Ann, Ann)
 
-        summ = 0.5 * (summ + summ.transpose((1, 0, 3, 2)).conj())
-        return summ
+        return hermitize1032(summ)
 
     def ln(self, ik, inn, out):
         raise NotImplementedError()
@@ -80,8 +80,7 @@ class tildeFab_d(Formula_ln):
             summ += -2 * cached_einsum("mla,lnbd->mnabd", self.A.nn(ik, inn, out), self.dA.nn(ik, inn, out))
 
 #  Terms (a<->b, m<-n> )*   are accounted above by factor 2
-        summ = 0.5 * (summ + summ.transpose((1, 0, 3, 2, 4)).conj())
-        return summ
+        return hermitize1032(summ)
 
     def ln(self, ik, inn, out):
         raise NotImplementedError()
@@ -122,10 +121,9 @@ class tildeHab(Formula_ln):
             summ += self.H.nn(ik, inn, out)
             summ += 2j * cached_einsum("mla,lnb->mnab", self.D.nl(ik, inn, out), self.B.ln(ik, inn, out))
             summ += -cached_einsum(
-                "mla,l,lnb->mnab",
-                self.A.nn(ik, inn, out), self.E[ik][inn], self.A.nn(ik, inn, out))
-        summ = 0.5 * (summ + summ.transpose((1, 0, 3, 2)).conj())
-        return summ
+                "mla,lnb->mnab",
+                self.A.nn(ik, inn, out) * self.E[ik][inn][None, :, None], self.A.nn(ik, inn, out))
+        return hermitize1032(summ)
 
     def ln(self, ik, inn, out):
         raise NotImplementedError()
@@ -191,8 +189,8 @@ class tildeHab_d(Formula_ln):
             summ += -2 * cached_einsum("mla,l,lnbd->mnabd", Ann, self.E[ik][inn], self.dA.nn(ik, inn, out))
             summ += 2j * cached_einsum("mla,lnbd->mnabd", Dnl, self.dB.ln(ik, inn, out))
             summ += 2j * cached_einsum("lma,lnbd->mnabd", (self.B.ln(ik, inn, out)).conj(), self.dD.ln(ik, inn, out))
-        summ = 0.5 * (summ + summ.transpose((1, 0, 3, 2, 4)).conj())
-        return summ
+
+        return hermitize1032(summ)
 
     @property
     def additive(self):

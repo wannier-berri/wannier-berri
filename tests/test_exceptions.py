@@ -202,3 +202,5 @@ def test_result_fit_fail_smoothers():
 def test_deprecated_calculator():
     with pytest.raises(RuntimeError, match="This calculator is deprecated"):
         calc.static.AHC_Zeeman_spin()
+    with pytest.raises(RuntimeError, match="This calculator is deprecated.*LFAHE_orb_fsurf"):
+        calc.static.AHC_Zeeman_orb()

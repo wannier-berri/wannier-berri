@@ -1,4 +1,5 @@
-from ..utility import cached_einsum, pauli_xyz
+from ..utility import pauli_xyz
+from ..cached_einsum import cached_einsum
 from .w90file import W90_file, check_shape
 import numpy as np
 import logging
@@ -198,7 +199,7 @@ class SOC(W90_file):
 
         # TODO : use time-reversal symmetry in case of non-magnetic calculation to calculate only one spin channel and one off-diagonal block
         for q in range(nk):
-            logger.debug(f"Calculating SOC for k-point {q}/{nk}")
+            logger.debug("Calculating SOC for k-point %s/%s", q, nk)
             KPup = bandstructure_up.kpoints_paw[q]
             if altermagnetic_transformer is None:
                 if nspin == 2:

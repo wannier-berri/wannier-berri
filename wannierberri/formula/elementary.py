@@ -1,5 +1,5 @@
 from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln
-from ..utility import cached_einsum
+from ..cached_einsum import cached_einsum
 from ..symmetry.point_symmetry import transform_ident, transform_odd
 
 # Fundamental formulae

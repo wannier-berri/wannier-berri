@@ -36,7 +36,10 @@ def wannierise(wandata,
                irreducible=False,
                print_wcc_chk=False,
                savechk=True,
+               chkcompressed=True,
                wcc_start_red=None,
+               check_sym_accuracy=1e-6,
+               check_sym_no_exclude_bands=-4,
                ):
     r"""
     Performs disentanglement and maximal localization of the bands recorded in wandata.
@@ -111,7 +114,7 @@ def wannierise(wandata,
 
     t0 = time()
     if froz_min > froz_max:
-        logger.info("froz_min > froz_max, nothing will be frozen")
+        logger.info(f"froz_min={froz_min} > froz_max={froz_max}, nothing will be frozen")
     assert 0 < mix_ratio_z <= 1
     NK = wandata.mmn.NK
     if sitesym:
@@ -141,7 +144,7 @@ def wannierise(wandata,
     elif isinstance(frozen_states, dict):
         for ik, frozen_ik in frozen_states.items():
             if ik in kptirr:
-                logger.debug(f"{kptirr=}, {ik=}, {frozen_ik=}")
+                logger.debug("kptirr=%r, ik=%r, frozen_ik=%r", kptirr, ik, frozen_ik)
                 iki = np.where(kptirr == ik)[0][0]
                 for ib in frozen_ik:
                     frozen[iki, ib] = True
@@ -244,7 +247,7 @@ def wannierise(wandata,
                             wb=wandata.bkvec.wk,
                             bk=wandata.bkvec.bk_cart,
                             symmetrizer_Zirr=get_symmetrizer_Zirr(symmetrizer, ik, free[ik]) if symmetrize_Z else VoidSymmetrizer(NK=1),
-                            symmetrizer_Uirr=get_symmetrizer_Uirr(symmetrizer, ik),
+                            symmetrizer_Uirr=get_symmetrizer_Uirr(symmetrizer, ik, accuracy_threshold=check_sym_accuracy, no_exclude_bands=check_sym_no_exclude_bands),
                             ikirr=ik,
                             amn=amn[kpt],
                             weight=symmetrizer.ndegen(ik) / symmetrizer.NK
@@ -260,7 +263,8 @@ def wannierise(wandata,
 
     wcc = wannierizer.wcc_cart
     spreads = wannierizer.spreads
-    print_centers_and_spreads(wcc=wcc, spreads=spreads, comment="starting WFs")
+    wannier_names = wandata.chk.wannier_names if hasattr(wandata.chk, "wannier_names") else None
+    print_centers_and_spreads(wcc=wcc, spreads=spreads, comment="starting WFs", wannier_names=wannier_names)
 
     converge_list = []
     delta_std = np.inf
@@ -285,7 +289,9 @@ def wannierise(wandata,
         delta_std = np.std(converge_list[-num_iter_converge:], axis=0).max()
 
         if i_iter % print_progress_every == 0:
-            print_centers_and_spreads(wcc=wcc, spreads=spreads, comment=f"Iteration {i_iter} (from wannierizer)", std=delta_std)
+            print_centers_and_spreads(wcc=wcc, spreads=spreads,
+                                      comment=f"Iteration {i_iter} (from wannierizer)", std=delta_std,
+                                      wannier_names=wannier_names)
 
         if i_iter > num_iter_converge and delta_std < conv_tol:
             logger.info(f"Converged after {i_iter} iterations")
@@ -294,22 +300,16 @@ def wannierise(wandata,
     t02 = time()
 
     U_opt_full_BZ = symmetrizer.U_to_full_BZ(U_opt_full_IR, include_k=include_k if irreducible else None)
-    print_centers_and_spreads(wcc=wcc, spreads=spreads, comment="Final state (from wannierizer)", std=delta_std)
+    print_centers_and_spreads(wcc=wcc, spreads=spreads, comment="Final state (from wannierizer)", std=delta_std, wannier_names=wannier_names)
     update_chk(wandata=wandata, U_opt_full_BZ=U_opt_full_BZ, wcc=wcc, spreads=spreads, print_wcc=print_wcc_chk)
     # Store the actual outer window for EPW export; irreducible-only output is unsupported.
     wandata.chk.lwindow = None if irreducible else selected_bands[symmetrizer.kpt2kptirr].copy()
     if not irreducible:
         wcc_chk, spreads_chk = wandata.chk.get_wannier_centers(wandata.bkvec, wandata.mmn, spreads=True)
-        print_centers_and_spreads(wcc=wcc_chk, spreads=spreads_chk, comment="Final state (from chk)")
+        print_centers_and_spreads(wcc=wcc_chk, spreads=spreads_chk, comment="Final state (from chk)", wannier_names=wannier_names)
         if not np.allclose(wcc, wcc_chk, atol=1e-6):
-            logger.warning(f"The Wannier centers from the chk file and the Wannier centers from the wannierizer are not the same. diff = {np.abs(wcc - wcc_chk).max()}")
-        if not np.allclose(spreads, spreads_chk, atol=1e-2):
-            logger.warning(f"The Wannier spreads from the chk file and the Wannier spreads from the wannierizer are not the same. diff = {np.abs(spreads - spreads_chk).max()}")
+            logger.warning("The Wannier centers from the chk file and the Wannier centers from the wannierizer are not the same. diff = %s", np.abs(wcc - wcc_chk).max())
 
-    # if not np.allclose(wcc, wcc_chk, atol=1e-4):
-    #     logger.warning(f"The Wannier centers from the chk file and the Wannier centers from the wannierizer are not the same. diff = {np.abs(wcc - wcc_chk).max()}")
-    # if not np.allclose(spreads, spreads_chk, atol=1e-4):
-    #     logger.warning(f"The Wannier spreads from the chk file and the Wannier spreads from the wannierizer are not the same. diff = {np.abs(spreads - spreads_chk).max()}")
 
 
     wandata.wannierised = True
@@ -319,7 +319,7 @@ def wannierise(wandata,
     logger.info(f"total time for wannierization {time() - t0}")
     if savechk:
         chk = wandata.get_file('chk')
-        chk.to_npz(wandata.seedname + ".chk")
+        chk.to_npz(wandata.seedname + ".chk", compressed=chkcompressed)
     return wandata.chk.v_matrix
 
 
@@ -348,11 +348,11 @@ def update_chk(wandata, U_opt_full_BZ,
             spreads = spreads_new
     wandata.chk.wannier_centers_cart, wandata.chk.wannier_spreads = wcc, spreads
     if print_wcc:
-        print_centers_and_spreads(wcc_new, spreads_new, comment=comment + ": from chk")
+        print_centers_and_spreads(wcc_new, spreads_new, comment=comment + ": from chk", wannier_names=wandata.chk.wannier_names if hasattr(wandata.chk, "wannier_names") else None)
     return wcc, spreads
 
 
-def print_centers_and_spreads(wcc, spreads, comment=None, std=None):
+def print_centers_and_spreads(wcc, spreads, comment=None, std=None, wannier_names=None):
     """
     print the centers and spreads of the Wannier functions
 
@@ -378,9 +378,9 @@ def print_centers_and_spreads(wcc, spreads, comment=None, std=None):
         logger.info(breakline)
     logger.info("wannier centers and spreads")
     logger.info(breakline)
-    for w, s in zip(wcc, spreads):
+    for i, (w, s) in enumerate(zip(wcc, spreads)):
         w = np.round(w, 12)
-        logger.info(f"{w[0]:16.12f}  {w[1]:16.12f}  {w[2]:16.12f}   |   {s:16.12f}")
+        logger.info(f"{w[0]:16.12f}  {w[1]:16.12f}  {w[2]:16.12f}   |   {s:16.12f}" + (f"  {wannier_names[i]}" if wannier_names is not None else ""))
     logger.info(breakline)
     w = wcc.sum(axis=0)
     s = np.sum(spreads)

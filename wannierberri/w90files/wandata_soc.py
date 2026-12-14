@@ -2,7 +2,7 @@ import os
 
 import numpy as np
 
-from ..utility import group_numbers
+from ..utility import group_numbers, savez
 from .wandata import WannierData
 import logging
 logger = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ class WannierDataSOC(WannierData):
             soc = SOC.from_npz(seedname + ".soc.npz")
         except FileNotFoundError:
             if ignore_missing_files:
-                logger.warning(f"SOC file {seedname}.soc.npz not found. SOC will be set to None.")
+                logger.warning("SOC file %s.soc.npz not found. SOC will be set to None.", seedname)
                 soc = None
             else:
                 raise FileNotFoundError(f"SOC file {seedname}.soc.npz not found.")
@@ -89,17 +89,17 @@ class WannierDataSOC(WannierData):
             data_soc.cell = {key: val for key, val in cell.items()}
         return data_soc
 
-    def to_npz(self, seedname=None, files=None):
+    def to_npz(self, seedname=None, files=None, compressed=True):
         if seedname is None:
             seedname = self.seedname
         """Save Wannier90DataSOC to NPZ files."""
-        super().to_npz(seedname=seedname, files=self.get_files_proper(files))
+        super().to_npz(seedname=seedname, files=self.get_files_proper(files), compressed=compressed)
         if self.cell is not None:
-            np.savez(seedname + ".cell.npz", **self.cell)
+            savez(seedname + ".cell.npz", compressed=compressed, **self.cell)
         files_ud = [f for f in files if f != "soc"] if files is not None else None
-        self.data_up.to_npz(seedname=seedname + "-spin-0", files=files_ud)
+        self.data_up.to_npz(seedname=seedname + "-spin-0", files=files_ud, compressed=compressed)
         if self.data_down is not None:
-            self.data_down.to_npz(seedname=seedname + "-spin-1", files=files_ud)
+            self.data_down.to_npz(seedname=seedname + "-spin-1", files=files_ud, compressed=compressed)
 
     def check_wannierised(self, msg=""):
         self.data_up.check_wannierised(msg=msg + " (spin up)")
@@ -129,6 +129,7 @@ class WannierDataSOC(WannierData):
                   altermagnetic=False,
                   altermagnetic_nskip_symmetries=0,
                   use_disk=False,
+                  legacy_gpaw=None,
                   **kwargs):
         """Create Wannier90DataSOC from a GPAW calculator with SOC.
 
@@ -139,10 +140,10 @@ class WannierDataSOC(WannierData):
         if spacegroup is None:
             from irrep.spacegroup import SpaceGroup
             spacegroup = SpaceGroup.from_gpaw(calculator)
-
         nspin = calculator.get_number_of_spins()
         cell = {}
-        magmoms_on_axis = calculator.get_magnetic_moments()
+        from irrep.parsers.gpaw import get_magnetic_moments
+        magmoms_on_axis = get_magnetic_moments(calculator, legacy_gpaw=legacy_gpaw)
         cell["magmoms_on_axis"] = group_numbers(magmoms_on_axis, precision=mag_symprec)
         cell["typat"] = calculator.atoms.get_atomic_numbers()
         cell["positions"] = calculator.atoms.get_scaled_positions()
@@ -159,7 +160,8 @@ class WannierDataSOC(WannierData):
                               include_paw=include_paw,
                               include_pseudo=include_pseudo,
                               files=[f for f in files if f not in ["soc", "mmn_ud"]],
-                              use_disk=use_disk)
+                              use_disk=use_disk,
+                              legacy_gpaw=legacy_gpaw)
         return_bandstructure_loc = return_bandstructure or ("mmn_ud" in files and nspin == 2) or "soc" in files
         return_paw = include_paw or ("mmn_ud" in files and nspin == 2) or "soc" in files
         kwargs_wandata.update(kwargs)
