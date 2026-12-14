@@ -1,5 +1,4 @@
 
-import opt_einsum as oe
 import numba
 import datetime
 from collections.abc import Iterable
@@ -7,13 +6,9 @@ import os
 from functools import lru_cache
 import shutil
 import numpy as np
+from .cached_einsum import cached_einsum  # noqa: F401
 import logging
 logger = logging.getLogger(__name__)
-
-
-
-# Global cache to store einsum paths
-# EINSUM_PATH_CACHE = {}
 
 
 
@@ -26,26 +21,6 @@ def njit(*args, **kwargs):
         return numba.njit(**kwargs)(args[0])
     return numba.njit(*args, **kwargs)        # @njit(...) or @njit("sig", ...)
 
-
-
-EINSUM_CACHE = {}
-NAIVE_COST_THRESHOLD = 1e5   # tune on your machine
-
-
-def cached_einsum(subscripts, *operands, optimize='greedy', **kwargs):
-    shapes = tuple(op.shape for op in operands)
-    key = (subscripts, shapes, optimize)
-    fn = EINSUM_CACHE.get(key)
-    if fn is None:
-        _, info = oe.contract_path(subscripts, *shapes, shapes=True, optimize=optimize)
-        if info.naive_cost < NAIVE_COST_THRESHOLD:
-            logger.debug("Using np.einsum for %s with shapes %s (naive cost %s)", subscripts, shapes, info.naive_cost)
-            fn = lambda *ops, **kw: np.einsum(subscripts, *ops, **kw)
-        else:
-            logger.debug("Using opt_einsum for %s with shapes %s (naive cost %s)", subscripts, shapes, info.naive_cost)
-            fn = oe.contract_expression(subscripts, *shapes, optimize=optimize)
-        EINSUM_CACHE[key] = fn
-    return fn(*operands, **kwargs)
 
 
 def time_now_iso():

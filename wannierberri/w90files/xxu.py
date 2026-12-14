@@ -1,8 +1,7 @@
 import numpy as np
 from .w90file import W90_file, check_shape
 from .utility import readstr
-from ..utility import cached_einsum
-
+from ..cached_einsum import cached_einsum
 import logging
 logger = logging.getLogger(__name__)
 

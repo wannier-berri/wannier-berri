@@ -5,7 +5,8 @@ from functools import cached_property, lru_cache
 
 from ..grid.Kpoint import KpointBZpath
 
-from ..utility import alpha_A, beta_A, cached_einsum
+from ..utility import alpha_A, beta_A
+from ..cached_einsum import cached_einsum
 from ..system.system import System
 from .. import formula
 from ..grid import KpointBZparallel, KpointBZtetra
@@ -133,6 +134,13 @@ class Data_K(System, abc.ABC):
     ###########
 
     def _rotate(self, mat, select_WF=None):
+        """rotates a matrix from the Wannier gauge to the Hamiltonian gauge : U^dagger.mat.U at every k-point
+
+        `mat` has the shape (nk, num_wann, num_wann, ...). The trailing dimensions are the cartesian
+        components, and each of them is rotated separately, as a product of matrices (BLAS).
+        A component is copied to a contiguous array first, because numpy 2.0 does not use BLAS
+        for a strided one.
+        """
         assert mat.ndim > 2
         if select_WF is None:
             u = self.UU_K
@@ -431,13 +439,10 @@ class Data_K(System, abc.ABC):
             Aa_ext = self.sdct_kron(degen_thresh) * A  # Energy diagonal piece
             A_ext = A - Aa_ext      # Energy non-diagonal piece
 
-
-
             Obc_ext = -1.j * cached_einsum('klpa,kpnb->klnab', Aa_ext, Aa_ext)
             Obc_ext += -1.j * cached_einsum('klpa,kpnb->klnab', A_ext, Aa_ext)
             Obc_ext += -1.j * cached_einsum('klpa,kpnb->klnab', Aa_ext, A_ext)
             O_ext = O + Obc_ext[:, :, :, alpha_A, beta_A] - Obc_ext[:, :, :, beta_A, alpha_A]
-
 
             Obc_cross = 1.j * cached_einsum('klpa,kpnb->klnab', A_ext, A_int)
             Obc_cross += 1.j * cached_einsum('klpa,kpnb->klnab', A_int, A_ext)
@@ -529,7 +534,6 @@ class Data_K(System, abc.ABC):
 
 
             # _____ 2. External terms _____ #
-
             Aa_ext = self.sdct_kron(degen_thresh) * A  # Energy diagonal piece
             A_ext = A - Aa_ext           # Energy non-diagonal piece
 
@@ -539,7 +543,6 @@ class Data_K(System, abc.ABC):
             G_ext = G + 0.5 * (Gbc_ext + Gbc_ext.swapaxes(3, 4))
 
             # _____ 3. Cross terms _____ #
-
             Gbc_cross = cached_einsum('klpa,kpnb->klnab', A_ext, A_int)
             Gbc_cross += cached_einsum('klpa,kpnb->klnab', A_int, A_ext)
             G_cross = 0.5 * (Gbc_cross + Gbc_cross.swapaxes(3, 4))

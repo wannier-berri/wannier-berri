@@ -193,7 +193,6 @@ class Omega(Formula_ln):
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, alpha_A],
                 self.D.ln(ik, inn, out)[:, :, beta_A])
-
         if self.external_terms:
             summ += 0.5 * self.O.nn(ik, inn, out)
             summ += -1 * cached_einsum(
@@ -248,7 +247,6 @@ class DerOmega(Formula_ln):
                     "mlc,lncd->mncd",
                     self.D.nl(ik, inn, out)[:, :, a],
                     self.dD.ln(ik, inn, out)[:, :, b])
-                pass
 
             if self.external_terms:
                 summ += -1 * s * cached_einsum(
@@ -263,7 +261,6 @@ class DerOmega(Formula_ln):
                     "mlc,lncd->mncd",
                     self.A.nn(ik, inn, out)[:, :, a],
                     self.dA.nn(ik, inn, out)[:, :, b, :])
-                pass
 
         summ += summ.swapaxes(0, 1).conj()
         return summ
@@ -428,6 +425,7 @@ class Morb_H(Formula_ln):
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, alpha_A],
                 self.B.ln(ik, inn, out)[:, :, beta_A])
+
             summ += +1 * cached_einsum(
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, beta_A],
@@ -749,7 +747,8 @@ class SpinVelocity(Matrix_ln):
         # J_H[k,m,n,a,s] = <mk| {S^s, v^a} |nk> / 2
         S = data_K.Xbar('SS')
         V = Velocity(data_K, external_terms=external_terms).matrix
-        J = cached_einsum("klms,kmna->klnas", S, V)
+        J = np.zeros(V.shape + (3,), dtype=complex)
+        _spin_velocity_einsum_opt(J, S, V)
         return hermitize(J, 1, 2)
 
     @classmethod
@@ -861,10 +860,11 @@ class DerSpinOmegaSimple(Formula_ln):
         dvelocity = data_K.Xbar("Ham", 2)
 
         self.J = SpinVelocity(data_K, spin_current_type="simple", external_terms=False)
-        dJ = _hermitize_band_matrix(
-            cached_einsum("klmsd,kmna->klnasd", dspin, velocity) +
-            cached_einsum("klms,kmnad->klnasd", spin, dvelocity)
-        )
+        dJ = np.zeros(dvelocity.shape[:4] + (3, 3), dtype=complex)
+        for d in range(3):
+            _spin_velocity_einsum_opt(dJ[..., d], dspin[..., d], velocity)
+            _spin_velocity_einsum_opt(dJ[..., d], spin, dvelocity[..., d])
+        dJ = _hermitize_band_matrix(dJ)
         self.dJ = Matrix_GenDer_ln(self.J, Matrix_ln(dJ), Dcov(data_K))
 
         self.V = Velocity(data_K, external_terms=False)

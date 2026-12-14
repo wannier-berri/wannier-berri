@@ -2,7 +2,7 @@ from functools import cached_property
 import numpy as np
 from .data_K_R import Data_K_R
 from ..system.system import num_cart_dim
-from ..utility import cached_einsum
+from ..cached_einsum import cached_einsum
 
 
 class Data_K_soc(Data_K_R):

@@ -9,7 +9,7 @@ from .mmn import MMN
 from .eig import EIG
 from .win import WIN
 from .bkvectors import BKVectors
-from ..utility import cached_einsum
+from ..cached_einsum import cached_einsum
 import datetime
 from functools import cached_property
 from copy import copy
