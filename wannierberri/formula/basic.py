@@ -1,5 +1,6 @@
 import numpy as np
-from ..utility import alpha_A, beta_A, cached_einsum, hermitize1032
+from ..utility import alpha_A, beta_A, hermitize1032
+from ..cached_einsum import cached_einsum
 from .formula import Formula_ln
 from ..symmetry.point_symmetry import transform_ident, transform_odd
 from .elementary import Eavln, DerDcov

@@ -1,6 +1,6 @@
 from .wyckoff_position import WyckoffPosition, WyckoffPositionNumeric, get_shifts
 from .unique_list import UniqueListMod1
-from ..utility import cached_einsum
+from ..cached_einsum import cached_einsum
 import copy
 from functools import cached_property
 import itertools

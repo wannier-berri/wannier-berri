@@ -1,6 +1,7 @@
 
 from .system_R import System_R
-from ..utility import cached_einsum, hermitize, real_recip_lattice, alpha_A, beta_A
+from ..utility import hermitize, real_recip_lattice, alpha_A, beta_A
+from ..cached_einsum import cached_einsum
 from ..fourier.rvectors import Rvectors
 from .needed_data import NeededData
 import numpy as np

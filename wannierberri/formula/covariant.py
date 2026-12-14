@@ -22,6 +22,19 @@ class Identity(Formula_ln):
         return np.zeros((len(out), len(inn)))
 
 
+class TotalEnergy(Identity):
+
+    def __init__(self, data_K):
+        super().__init__(data_K)
+        self.E = data_K.E_K
+
+    def nn(self, ik, inn, out):
+        return np.diag(self.E[ik, inn])
+
+    def ln(self, ik, inn, out):
+        raise NotImplementedError()
+
+
 class Der2A(Formula_ln):
     def __init__(self, data_K):
         self.dD = DerDcov(data_K)
@@ -180,7 +193,6 @@ class Omega(Formula_ln):
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, alpha_A],
                 self.D.ln(ik, inn, out)[:, :, beta_A])
-
         if self.external_terms:
             summ += 0.5 * self.O.nn(ik, inn, out)
             summ += -1 * cached_einsum(
@@ -235,7 +247,6 @@ class DerOmega(Formula_ln):
                     "mlc,lncd->mncd",
                     self.D.nl(ik, inn, out)[:, :, a],
                     self.dD.ln(ik, inn, out)[:, :, b])
-                pass
 
             if self.external_terms:
                 summ += -1 * s * cached_einsum(
@@ -250,7 +261,6 @@ class DerOmega(Formula_ln):
                     "mlc,lncd->mncd",
                     self.A.nn(ik, inn, out)[:, :, a],
                     self.dA.nn(ik, inn, out)[:, :, b, :])
-                pass
 
         summ += summ.swapaxes(0, 1).conj()
         return summ
@@ -415,6 +425,7 @@ class Morb_H(Formula_ln):
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, alpha_A],
                 self.B.ln(ik, inn, out)[:, :, beta_A])
+
             summ += +1 * cached_einsum(
                 "mlc,lnc->mnc",
                 self.D.nl(ik, inn, out)[:, :, beta_A],
@@ -740,7 +751,8 @@ class SpinVelocity(Matrix_ln):
         # J_H[k,m,n,a,s] = <mk| {S^s, v^a} |nk> / 2
         S = data_K.Xbar(keyL)
         V = Velocity(data_K, external_terms=external_terms).matrix
-        J = cached_einsum("klms,kmna->klnas", S, V)
+        J = np.zeros(V.shape + (3,), dtype=complex)
+        _spin_velocity_einsum_opt(J, S, V)
         return hermitize(J, 1, 2)
 
     @classmethod
@@ -854,10 +866,11 @@ class DerSpinOmegaSimple(Formula_ln):
         dvelocity = data_K.Xbar("Ham", 2)
 
         self.J = SpinVelocity(data_K, spin_current_type="simple", external_terms=False)
-        dJ = _hermitize_band_matrix(
-            cached_einsum("klmsd,kmna->klnasd", dspin, velocity) +
-            cached_einsum("klms,kmnad->klnasd", spin, dvelocity)
-        )
+        dJ = np.zeros(dvelocity.shape[:4] + (3, 3), dtype=complex)
+        for d in range(3):
+            _spin_velocity_einsum_opt(dJ[..., d], dspin[..., d], velocity)
+            _spin_velocity_einsum_opt(dJ[..., d], spin, dvelocity[..., d])
+        dJ = _hermitize_band_matrix(dJ)
         self.dJ = Matrix_GenDer_ln(self.J, Matrix_ln(dJ), Dcov(data_K))
 
         self.V = Velocity(data_K, external_terms=False)
@@ -1011,6 +1024,14 @@ class NLDrude_Z_orb_Hplus(FormulaSum):
     def __init__(self, data_K, **kwargs_formula):
         term1 = FormulaProduct([Der3E(data_K), Morb_Hpm(data_K, sign=+1, **kwargs_formula)], name='Der3EHplus')
         term2 = FormulaProduct([Der2Morb(data_K, **kwargs_formula), data_K.covariant('Ham', commader=1)], name='Der2HplusVel')
+        super().__init__([term1, term2], [-1, 1], ['apsu', 'uaps'])
+
+
+class NLDrude_Z_morb(FormulaSum):
+
+    def __init__(self, data_K, **kwargs_formula):
+        term1 = FormulaProduct([Der3E(data_K), morb(data_K, **kwargs_formula)], name='Der3Emorb')
+        term2 = FormulaProduct([Der2morb(data_K, **kwargs_formula), data_K.covariant('Ham', commader=1)], name='Der2morbVel')
         super().__init__([term1, term2], [-1, 1], ['apsu', 'uaps'])
 
 

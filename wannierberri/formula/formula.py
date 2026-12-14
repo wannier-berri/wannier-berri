@@ -2,7 +2,8 @@
 
 import numpy as np
 import abc
-from ..utility import cached_einsum, hermitize
+from ..utility import hermitize
+from ..cached_einsum import cached_einsum
 from ..symmetry.point_symmetry import TransformProduct
 
 

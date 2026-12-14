@@ -5,7 +5,7 @@ import numpy as np
 from functools import cached_property
 from typing import Iterable
 import logging
-from ..utility import cached_einsum
+from ..cached_einsum import cached_einsum
 logger = logging.getLogger(__name__)
 
 
