@@ -726,6 +726,9 @@ class LFAHE_spin(Calculator):
     def __call__(self, data_K):
         fsea_res = self.fsea(data_K)
         fsurf_res = self.fsurf(data_K)
+        if isinstance(fsea_res, K__Result):
+            fsea_res.add(fsurf_res)
+            return fsea_res
         return fsea_res + fsurf_res
 
 

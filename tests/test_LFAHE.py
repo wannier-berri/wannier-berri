@@ -1,5 +1,7 @@
 import pytest
 from wannierberri.calculators.static import LFAHE_spin_fsea, LFAHE_spin_fsurf, AHC, LFAHE_spin
+from wannierberri.calculators import TabulatorAll
+from wannierberri.data_K.data_K_R import Data_K_R
 from wannierberri import run
 from wannierberri.grid import Grid
 import numpy as np
@@ -100,3 +102,61 @@ def test_sanity(system_Haldane_double):
     LFAHE_on_direction_dir = result_non_magnetic["LFAHE_spin_fsea_dir"].data
     diff = np.max(np.abs(LFAHE_on_direction - LFAHE_on_direction_dir))
     assert diff < 1e-10, f"LFAHE_spin_fsea on direction {B} does not match LFAHE_spin_fsea_dir, maximum difference is {diff}"
+
+
+def test_LFAHE_spin_kresolved_pointwise(system_Haldane_double):
+    grid = Grid(system_Haldane_double, NK=(4, 4, 1), NKFFT=(4, 4, 1))
+    data = Data_K_R(system_Haldane_double, grid=grid, dK=np.zeros(3))
+    kwargs = dict(Efermi=np.linspace(-1.8, -1.2, 21), save_mode="")
+    resolved = LFAHE_spin(k_resolved=True, **kwargs)
+    integrated = LFAHE_spin(**kwargs)
+
+    sea = resolved.fsea(data)
+    surf = resolved.fsurf(data)
+    assert np.max(np.abs(sea.data)) > 1e-6
+    assert np.max(np.abs(surf.data)) > 1e-6
+
+    total = resolved(data)
+    assert total.nk == data.nk
+    assert total.fit(sea)
+    np.testing.assert_allclose(total.data, sea.data + surf.data, atol=1e-10)
+    np.testing.assert_array_equal(total.other_properties["efermi"], sea.other_properties["efermi"])
+    np.testing.assert_allclose(total.data.mean(axis=0), integrated(data).data, atol=1e-10)
+
+
+@pytest.mark.parametrize("tetra", [False, True])
+def test_LFAHE_spin_kresolved_tabulator_all(system_Haldane_double, tmp_path, tetra):
+    grid = Grid(system_Haldane_double, NK=(6, 6, 1), NKFFT=(3, 3, 1))
+    kwargs = dict(Efermi=np.linspace(-1.8, -1.2, 21), tetra=tetra)
+    calculators = {
+        "lfahe": LFAHE_spin(**kwargs),
+        "tab": TabulatorAll(
+            {
+                "lfahe": LFAHE_spin(k_resolved=True, **kwargs),
+                "fsea": LFAHE_spin_fsea(k_resolved=True, **kwargs),
+                "fsurf": LFAHE_spin_fsurf(k_resolved=True, **kwargs),
+            },
+            mode="grid",
+        ),
+    }
+    res = run(
+        system_Haldane_double,
+        grid=grid,
+        calculators=calculators,
+        parallel=False,
+        dump_results=False,
+        fout_name=str(tmp_path / "lfahe_tab"),
+        use_irred_kpt=False,
+        symmetrize=False,
+    ).results
+
+    tab = res["tab"]
+    tab_lfahe = tab.results["lfahe"].data
+    tab_fsea = tab.results["fsea"].data
+    tab_fsurf = tab.results["fsurf"].data
+    assert tab.results["lfahe"].nk == len(tab.kpoints) == 36
+    assert np.max(np.abs(tab_fsea)) > 1e-6
+    assert np.max(np.abs(tab_fsurf)) > 1e-6
+    np.testing.assert_allclose(tab_lfahe, tab_fsea + tab_fsurf, atol=1e-10)
+    np.testing.assert_allclose(tab_lfahe.mean(axis=0), res["lfahe"].data, atol=1e-10)
+
