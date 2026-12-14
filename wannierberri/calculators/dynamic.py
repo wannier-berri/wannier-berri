@@ -2,7 +2,8 @@ import numpy as np
 import abc
 import functools
 import warnings
-from ..utility import Gaussian, Lorentzian, FermiDirac, cached_einsum
+from ..utility import Gaussian, Lorentzian, FermiDirac
+from ..cached_einsum import cached_einsum
 from ..grid.simplex import omega_intervals
 from ..result import EnergyResult
 from .calculator import Calculator

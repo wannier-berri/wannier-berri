@@ -1,7 +1,8 @@
 from functools import cached_property
 
 import scipy
-from ..utility import cached_einsum, get_max_eig, orthogonalize
+from ..utility import get_max_eig, orthogonalize
+from ..cached_einsum import cached_einsum
 import numpy as np
 
 
@@ -223,8 +224,7 @@ class Kpoint_and_neighbours:
         """
         if self.U_opt_full is None or self.U_nb is None:
             return
-        self.Mmn_opt = cached_einsum('ji, bjl, blm->bim', self.U_opt_full.conj(), self.Mmn, self.U_nb)
-
+        self.Mmn_opt = cached_einsum('ji,bjl,blm->bim', self.U_opt_full.conj(), self.Mmn, self.U_nb)
         self._r2, self._wcc = get_r2(wb=self.wb,
                                      Mmn_rotated=self.Mmn_opt,
                                      wcc_bk_phase=wcc_bk_phase,

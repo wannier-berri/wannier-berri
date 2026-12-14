@@ -1,7 +1,8 @@
 from functools import cached_property, lru_cache
 import numpy as np
-from ..utility import cached_einsum, clear_cached, arr_to_string, normalize_type, savez
+from ..utility import clear_cached, arr_to_string, normalize_type, savez
 from .utility import get_inverse_block, rotate_block_matrix
+from ..cached_einsum import cached_einsum
 from .projections import Projection, ProjectionsSet
 from .projections_searcher import EBRsearcher
 from .Dwann import Dwann
