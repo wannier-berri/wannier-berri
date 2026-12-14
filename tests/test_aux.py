@@ -4,8 +4,8 @@ import numpy as np
 from pytest import approx
 import pytest
 from wannierberri.formula.covariant import _spin_velocity_einsum_opt
-from wannierberri.symmetry.sym_wann_2 import _rotate_matrix
-from wannierberri.utility import cached_einsum, vectorize, arr_to_string, normalize_type
+from wannierberri.utility import vectorize, arr_to_string, normalize_type
+from wannierberri.cached_einsum import cached_einsum, optimized_einsum_dict
 from wannierberri.symmetry.sawf import SymmetrizerSAWF
 from .common import ROOT_DIR
 import os
@@ -60,20 +60,6 @@ def test_arr_to_string(fmt):
     assert s == expected, f"Got: \n{s}, expected: \n{expected}"
 
 
-def test_rotate_matrix():
-    for num_wann in 1, 2, 5, 7:
-        for num_cart in 0, 1, 2, 3:
-            shape_LR = (num_wann, num_wann)
-            shape_X = (num_wann,) * 2 + (3,) * num_cart
-            L = np.random.rand(*shape_LR) + 1j * np.random.rand(*shape_LR)
-            R = np.random.rand(*shape_LR) + 1j * np.random.rand(*shape_LR)
-            X = np.random.rand(*shape_X) + 1j * np.random.rand(*shape_X)
-            Y = _rotate_matrix(X, L, R)
-            assert Y.shape == X.shape
-            Z = cached_einsum("ij,jk...,kl->il...", L, X, R)
-            assert np.allclose(Y, Z), f"for num_wann={num_wann}, num_cart={num_cart}, the difference is {np.max(np.abs(Y - Z))} Y.shape={Y.shape} X.shape = {X.shape}\nX={X}\nY={Y}\nZ={Z}"
-
-
 def test_normalize_type():
     for val, ref in (
         (np.array(5), 5),
@@ -92,3 +78,19 @@ def test_normalize_type():
     symm = SymmetrizerSAWF.from_npz(sawf_path)
     assert isinstance(symm.spacegroup.number, int)
     assert isinstance(symm.spacegroup.number_str, str)
+
+
+@pytest.mark.parametrize("use_dot", [True, False])
+@pytest.mark.parametrize("subscripts", optimized_einsum_dict.keys())
+def test_cached_einsum(use_dot, subscripts):
+
+    nw = 10
+    nk = 10
+    subs = subscripts.split("->")[0].split(",")
+    key_to_dim = lambda c: nw if c in "nlmij" else nk if c == "k" else 3
+    dims = [[key_to_dim(c) for c in s] for s in subs]
+    for _ in range(4):
+        Arrays = [np.random.random(d) for d in dims]
+        C1 = cached_einsum(subscripts, *Arrays, use_dot=use_dot)
+        C2 = np.einsum(subscripts, *Arrays)
+        assert C1 == approx(C2)

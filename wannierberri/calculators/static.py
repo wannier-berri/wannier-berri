@@ -15,8 +15,8 @@ from ..formula import perturbation as frml_pert
 from .. import factors as factors
 from ..result import EnergyResult, K__Result
 from .calculator import Calculator
-from ..utility import alpha_A, beta_A, cached_einsum, weight_select_bands
-
+from ..utility import alpha_A, beta_A, weight_select_bands
+from ..cached_einsum import cached_einsum
 
 # The base class for Static Calculators
 # particular calculators are below
@@ -42,7 +42,7 @@ class StaticCalculator(Calculator):
         super().__init__(**kwargs)
         if kwargs_formula is None:
             kwargs_formula = {}
-        self.Efermi = np.array(Efermi)
+        self.Efermi = np.array(Efermi, dtype=float)
         self.Emin = Emin
         self.Emax = Emax
         self.tetra = tetra
@@ -99,7 +99,7 @@ class StaticCalculator(Calculator):
 
         # get a list [{(ib1,ib2):W} for ik in op:ed]
         if self.tetra:
-            weights = data_K.tetraWeights.weights_all_band_groups(
+            weights = data_K.simplexWeights.weights_all_band_groups(
                 self.Efermi, der=-1 if self.hole_like else self.fder, degen_thresh=self.degen_thresh,
                 degen_Kramers=self.degen_Kramers, Emin=self.Emin, Emax=self.Emax,
                 select_bands=self.select_bands
@@ -233,6 +233,20 @@ class CumDOS(_DOS):
 
     def __init__(self, **kwargs):
         super().__init__(fder=0, **kwargs)
+
+
+class TotalEnergy(StaticCalculator):
+    r"""Total energy per unit cell (eV)
+
+       | Output: :math:`\int [dk] E f`"""
+
+    def __init__(self, **kwargs):
+        self.Formula = frml.TotalEnergy
+        self.fder = 0
+        super().__init__(**kwargs)
+
+    def __call__(self, data_K):
+        return super().__call__(data_K) * data_K.cell_volume
 
 
 class Spin(StaticCalculator):
@@ -641,22 +655,23 @@ class NLDrude_Zeeman_orb_Omega(StaticCalculator):
 
 
 class NLDrude_Zeeman_orb(StaticCalculator):
+    r"""Nonlinear Drude conductivity, orbital Zeeman term (:math:`S^2/A/T`)
 
-    def __init__(self, **kwargs):
-        self.Formula = frml.NLDrude_Z_orb_Hplus
+        | With Fermi surface integral of the orbital moment of the band, :math:`m = H - E\Omega` (``morb``, in
+          :math:`eV\cdot\AA^2`).
+        | Output: :math:`\sigma_{\beta\gamma\alpha:\mu} = \mu_Z \, \mathrm{factor\_nldrude} \int [dk]
+          (v_\alpha \partial_{\beta\gamma} m_\mu - m_\mu \partial_{\alpha\beta\gamma} E) (-f')`,
+          with :math:`\mu_Z` = ``fac_orb_Z`` and ``factor_nldrude`` from :mod:`wannierberri.factors`; the output
+          indices are ordered as :math:`\beta\gamma\alpha\mu`.
+        | It equals :math:`-\partial / \partial B_\mu` of :class:`NLDrude_FermiSea` with the band energies shifted by
+          :math:`-\mu_Z \, m \cdot B`.
+        | :math:`m` is differentiated twice in k, so it cannot be replaced by :math:`H + E\Omega - 2E_F\Omega`, which
+          equals :math:`m` only at :math:`E = E_F`."""
+
+    def __init__(self, constant_factor=factors.fac_orb_Z * factors.factor_nldrude, **kwargs):
+        self.Formula = frml.NLDrude_Z_morb
         self.fder = 1
-        super().__init__(**kwargs)
-
-    def __call__(self, data_K):
-        Hplus = super().__call__(data_K)
-        Omega = NLDrude_Zeeman_orb_Omega(Efermi=self.Efermi, tetra=self.tetra,
-                smoother=self.smoother, use_factor=False, print_comment=False,
-                kwargs_formula=self.kwargs_formula)(data_K).mul_array(self.Efermi)
-        final_factor = factors.fac_orb_Z * factors.factor_nldrude
-        if not self.use_factor:
-            final_factor = np.sign(final_factor)
-
-        return final_factor * (Hplus - 2 * Omega)
+        super().__init__(constant_factor=constant_factor, **kwargs)
 
 # E^1 B^1
 
@@ -711,6 +726,9 @@ class LFAHE_spin(Calculator):
     def __call__(self, data_K):
         fsea_res = self.fsea(data_K)
         fsurf_res = self.fsurf(data_K)
+        if isinstance(fsea_res, K__Result):
+            fsea_res.add(fsurf_res)
+            return fsea_res
         return fsea_res + fsurf_res
 
 
@@ -723,14 +741,24 @@ class OmegaOmega(StaticCalculator):
 
 
 class AHC_Zeeman_orb(StaticCalculator):
-    r"""AHC conductivity Zeeman correction term orbital part (:math:`S/m/T`)
+    r"""Deprecated alias for :class:`LFAHE_orb_fsurf` (had the opposite sign)."""
 
-        | With Fermi surface integral.
-        | Output: :math:`ZAHC^{orb}_{\alpha\beta :\mu} = e^2/\hbar \int [dk] \Omega_\delta * m_\mu f'`
-        | Where :math:`m = H + G - 2Ef*\Omega`
-        | Instruction: :math:`j_\alpha = \sigma_{\alpha\beta :\mu} E_\beta B_\mu = e \epsilon_{\alpha\beta\delta} ZAHC^{orb}_{\alpha\beta:\mu} E_\beta B_\mu`"""
+    def __init__(self, **kwargs):
+        raise RuntimeError(
+            "This calculator is deprecated, it had a wrong sign. Please use LFAHE_orb_fsurf instead."
+        )
 
-    def __init__(self, constant_factor=factors.fac_orb_Z * factors.factor_ahc, **kwargs):
+
+class LFAHE_orb_fsurf(StaticCalculator):
+    r"""Fermi-surface orbital Zeeman derivative of the AHC Hall vector (:math:`S/(m\,T)`).
+
+    The two output indices are the Hall-vector component and the magnetic-field component.
+    For the physical orbital moment :math:`m^{\rm orb}`, the energies shift by
+    :math:`-m^{\rm orb}\cdot B`. This term differentiates the occupations at fixed
+    chemical potential and Berry curvature.
+    """
+
+    def __init__(self, constant_factor=-factors.fac_orb_Z * factors.factor_ahc, **kwargs):
         self.Formula = frml.OmegaHplus
         self.fder = 1
         super().__init__(constant_factor=constant_factor, **kwargs)
