@@ -5,7 +5,8 @@ from functools import cached_property, lru_cache
 
 from ..grid.Kpoint import KpointBZpath
 
-from ..utility import alpha_A, beta_A, cached_einsum
+from ..utility import alpha_A, beta_A
+from ..cached_einsum import cached_einsum
 from ..system.system import System
 from .. import formula
 from ..grid import KpointBZparallel, KpointBZtetra
@@ -80,6 +81,7 @@ class Data_K(System, abc.ABC):
                  random_gauge=False,
                  degen_thresh_random_gauge=1e-4,
                  k_list=None,
+                 use_tetra_in_low_D=False  # so far for testing the old cases
                  ):
         if k_list is None:
             if isinstance(Kpoint, KpointBZpath):
@@ -104,6 +106,10 @@ class Data_K(System, abc.ABC):
         self.real_lattice = system.real_lattice
         self.num_wann = self.system.num_wann
         self.Kpoint = Kpoint
+        if use_tetra_in_low_D:
+            self.periodic_directions = np.array([0, 1, 2])
+        else:
+            self.periodic_directions = np.where(self.system.periodic)[0]
 
         self._bar_quantities = {}
         self._covariant_quantities = {}
@@ -128,6 +134,13 @@ class Data_K(System, abc.ABC):
     ###########
 
     def _rotate(self, mat, select_WF=None):
+        """rotates a matrix from the Wannier gauge to the Hamiltonian gauge : U^dagger.mat.U at every k-point
+
+        `mat` has the shape (nk, num_wann, num_wann, ...). The trailing dimensions are the cartesian
+        components, and each of them is rotated separately, as a product of matrices (BLAS).
+        A component is copied to a contiguous array first, because numpy 2.0 does not use BLAS
+        for a strided one.
+        """
         assert mat.ndim > 2
         if select_WF is None:
             u = self.UU_K
@@ -163,18 +176,32 @@ class Data_K(System, abc.ABC):
             return len(self.k_list)
 
     @cached_property
-    def tetraWeights(self):
-        from ..grid.tetrahedron import TetraWeights
-        if isinstance(self.Kpoint, KpointBZparallel):
-            return TetraWeights(eCenter=self.E_K, eCorners=self.E_K_corners_parallel(), kind="parallelepiped")
-        elif isinstance(self.Kpoint, KpointBZtetra):
-            return TetraWeights(eCenter=self.E_K, eCorners=self.E_K_corners_tetra(), kind="single")
-        else:
-            raise TypeError(f"Unknown Kpoint type {type(self.Kpoint)}")
+    def ndim(self):
+        return len(self.periodic_directions)
+
+    @cached_property
+    def simplexWeights(self):
+        from ..grid.simplex_weights import SimplexWeights
+        if self.ndim == 3:
+            if isinstance(self.Kpoint, KpointBZparallel):
+                return SimplexWeights(eCenter=self.E_K, eCorners=self.E_K_corners_parallel(), kind="parallelepiped", dim=3)
+            elif isinstance(self.Kpoint, KpointBZtetra):
+                return SimplexWeights(eCenter=self.E_K, eCorners=self.E_K_corners_tetra(), kind="single", dim=3)
+            else:
+                raise TypeError(f"Unknown Kpoint type {type(self.Kpoint)}")
+        elif self.ndim == 2:
+            scal_prod = np.dot(*self.recip_lattice[self.periodic_directions])
+            if scal_prod > 0:
+                kind = "0101"
+            else:
+                kind = "0011"
+            return SimplexWeights(eCenter=self.E_K, eCorners=self.E_K_corners_parallel(), kind=kind, dim=2)
+
+
 
     def get_bands_in_range_groups_ik(self, ik, emin, emax, degen_thresh=-1, degen_Kramers=False, sea=False,
                                      Emin=-np.inf, Emax=np.inf, select_bands=None):
-        from ..grid.tetrahedron import get_bands_in_range, get_bands_below_range
+        from ..grid.simplex_weights import get_bands_in_range, get_bands_below_range
         bands_in_range = get_bands_in_range(
             emin, emax, self.E_K[ik], degen_thresh=degen_thresh, degen_Kramers=degen_Kramers, select_bands=select_bands)
         weights = {(ib1, ib2): self.E_K[ik, ib1:ib2].mean() for ib1, ib2 in bands_in_range}
@@ -412,13 +439,10 @@ class Data_K(System, abc.ABC):
             Aa_ext = self.sdct_kron(degen_thresh) * A  # Energy diagonal piece
             A_ext = A - Aa_ext      # Energy non-diagonal piece
 
-
-
             Obc_ext = -1.j * cached_einsum('klpa,kpnb->klnab', Aa_ext, Aa_ext)
             Obc_ext += -1.j * cached_einsum('klpa,kpnb->klnab', A_ext, Aa_ext)
             Obc_ext += -1.j * cached_einsum('klpa,kpnb->klnab', Aa_ext, A_ext)
             O_ext = O + Obc_ext[:, :, :, alpha_A, beta_A] - Obc_ext[:, :, :, beta_A, alpha_A]
-
 
             Obc_cross = 1.j * cached_einsum('klpa,kpnb->klnab', A_ext, A_int)
             Obc_cross += 1.j * cached_einsum('klpa,kpnb->klnab', A_int, A_ext)
@@ -510,7 +534,6 @@ class Data_K(System, abc.ABC):
 
 
             # _____ 2. External terms _____ #
-
             Aa_ext = self.sdct_kron(degen_thresh) * A  # Energy diagonal piece
             A_ext = A - Aa_ext           # Energy non-diagonal piece
 
@@ -520,7 +543,6 @@ class Data_K(System, abc.ABC):
             G_ext = G + 0.5 * (Gbc_ext + Gbc_ext.swapaxes(3, 4))
 
             # _____ 3. Cross terms _____ #
-
             Gbc_cross = cached_einsum('klpa,kpnb->klnab', A_ext, A_int)
             Gbc_cross += cached_einsum('klpa,kpnb->klnab', A_int, A_ext)
             G_cross = 0.5 * (Gbc_cross + Gbc_cross.swapaxes(3, 4))
