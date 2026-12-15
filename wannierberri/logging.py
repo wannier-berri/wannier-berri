@@ -1,4 +1,5 @@
 import logging
+import os
 import sys
 
 OUTPUT = 25
@@ -13,6 +14,12 @@ def output(self, message, *args, **kwargs):
 logging.Logger.output = output
 
 
+def _clear_handlers(root):
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+        handler.close()
+
+
 def configure_logging(logfile="wannierberri.log",
                       loglevel=logging.INFO,
                       logmode="a",
@@ -23,8 +30,8 @@ def configure_logging(logfile="wannierberri.log",
 
     root = logging.getLogger("wannierberri")
 
-    # remove previous handlers
-    root.handlers.clear()
+    # close and remove previous handlers
+    _clear_handlers(root)
 
     root.setLevel(loglevel)
 
@@ -38,8 +45,8 @@ def configure_logging(logfile="wannierberri.log",
     )
 
     if logfile is not None:
-        if isinstance(logfile, str):
-            log_handler = logging.FileHandler(logfile, mode=logmode)
+        if isinstance(logfile, (str, os.PathLike)):
+            log_handler = logging.FileHandler(logfile, mode=logmode, delay=True)
         elif hasattr(logfile, "write"):
             log_handler = logging.StreamHandler(logfile)
         elif isinstance(logfile, logging.Handler):
@@ -56,8 +63,8 @@ def configure_logging(logfile="wannierberri.log",
         root.addHandler(console_handler)
 
     if outfile is not None:
-        if isinstance(outfile, str):
-            output_handler = logging.FileHandler(outfile, mode=output_mode)
+        if isinstance(outfile, (str, os.PathLike)):
+            output_handler = logging.FileHandler(outfile, mode=output_mode, delay=True)
         elif hasattr(outfile, "write"):
             output_handler = logging.StreamHandler(outfile)
         elif isinstance(outfile, logging.Handler):
@@ -72,14 +79,14 @@ def configure_logging(logfile="wannierberri.log",
 
 
 def set_log_stdout(level=logging.INFO):
-    configure_logging(stream=sys.stdout, level=level)
+    configure_logging(logfile=None, outfile=None, loglevel=level, console_level=level)
 
 
 def set_logfile(filename, level=logging.INFO):
-    configure_logging(logfilename=filename, level=level)
+    configure_logging(logfile=filename, loglevel=level)
 
 
 def set_no_logging():
     root = logging.getLogger("wannierberri")
-    root.handlers.clear()
+    _clear_handlers(root)
     root.addHandler(logging.NullHandler())
