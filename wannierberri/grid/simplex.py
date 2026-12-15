@@ -1,5 +1,13 @@
+import logging
 import numpy as np
-from ..utility import njit
+from ..utility import njit, numba
+
+if numba is None:
+    logging.getLogger(__name__).warning(
+        "numba is not installed; simplex (tetrahedron/triangle) integration "
+        "will run in pure Python and may be slow. Install numba (e.g. "
+        "`pip install wannierberri[default]`) for JIT acceleration."
+    )
 
 
 #############################################################################################################################
