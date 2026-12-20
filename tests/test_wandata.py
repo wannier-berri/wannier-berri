@@ -82,3 +82,16 @@ def test_from_w90_files_explicit_skip_nnkp(monkeypatch, tmp_path):
 
     assert wandata.bkvec is from_chk
     assert calls == ["chk"]
+
+
+def test_write_mmn_roundtrip(tmp_path):
+    """WannierData.write(files=["mmn"]) takes neighbours/G from bkvec and reads back identically"""
+    import os
+    from wannierberri.w90files import MMN
+    seedname = os.path.join(os.path.dirname(__file__), "data", "diamond", "diamond")
+    wandata = WannierData.from_w90_files(seedname=seedname, files=["mmn", "eig", "win"], readnnkp=False)
+    out = str(tmp_path / "out")
+    wandata.write(out, files=["mmn"])
+    mmn = MMN.from_w90_file(out, bkvec=wandata.bkvec)
+    for ik in range(wandata.mmn.NK):
+        assert np.allclose(mmn.data[ik], wandata.mmn.data[ik], atol=1e-10)
