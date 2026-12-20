@@ -8,6 +8,7 @@ from ..cached_einsum import cached_einsum
 from ..grid.simplex import omega_intervals
 from ..result import EnergyResult
 from .calculator import Calculator, MultitermCalculator
+
 from copy import copy
 from scipy.constants import elementary_charge, hbar, electron_mass, physical_constants, angstrom
 from .. import factors as factors
@@ -405,36 +406,35 @@ class PertOpticalConductivity_fsea_E(OpticalConductivity):
     def factor_omega(self, E1, E2):
         delta_arg_12 = E2 - E1 - self.omega  # argument of delta function [iw, n, m]
         cfac = 1. / (delta_arg_12 - 1j * self.smr_fixed_width)
-        return cfac * (1 - cfac * (E2 - E1))
+        return -cfac * (1 - cfac * (E2 - E1))
 
 
-class _PertOpticalConductivity_fsurf(OpticalConductivity):
+class PertOpticalConductivity_fsurf1(OpticalConductivity):
 
     use_tetra_delta_12 = False
     use_tetra_reactive_12 = False
     use_tetra_occupation = False  # the occupations are needed for the principal-value part, too
 
-    def factor_Efermi(self, E1, E2):
-        # df/dE at E1, written so that it does not overflow far from the Fermi level
-        f = self.FermiDirac(E1)
-        return -f * (1 - f) / self.kBT
-
-
-class PertOpticalConductivity_fsurf1(OpticalConductivity):
+    def __init__(self, **kwargs):
+        from ..formula.dynamic import Formula_OptCond_dHleft
+        super().__init__(**kwargs)
+        self.Formula = Formula_OptCond_dHleft
 
     def factor_Efermi(self, E1, E2):
         # df/dE at E1, written so that it does not overflow far from the Fermi level
         f = self.FermiDirac(E1)
-        return -f * (1 - f) / self.kBT
+        return f * (1 - f) / self.kBT
 
 
-class PertOpticalConductivity_fsurf2(OpticalConductivity):
-    ""
+class PertOpticalConductivity_fsurf2(PertOpticalConductivity_fsurf1):
+
+    def __init__(self, **kwargs):
+        from ..formula.dynamic import Formula_OptCond_dHright
+        super().__init__(**kwargs)
+        self.Formula = Formula_OptCond_dHright
 
     def factor_Efermi(self, E1, E2):
-        # df/dE at E1, written so that it does not overflow far from the Fermi level
-        f = self.FermiDirac(E2)
-        return -f * (1 - f) / self.kBT
+        return -super().factor_Efermi(E2, E1)  # the derivative at E2, with a minus sign
 
 
 class PertOpticalConductivity_fsurf(MultitermCalculator):

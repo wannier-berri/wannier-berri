@@ -50,6 +50,22 @@ class Formula_OptCond_dH(Formula):
         return cached_einsum("mnab,lm->ab", AA, dH1) - cached_einsum("mnab,nl->ab", AA, dH2)
 
 
+class Formula_OptCond_dHleft(Formula_OptCond_dH):
+
+    def trace_ln(self, ik, inn1, inn2):
+        AA = self.AA[ik, inn1, :][:, inn2]
+        dH1 = self.dH.matrix[ik, inn1, :][:, inn1]
+        return cached_einsum("mnab,lm->ab", AA, dH1)
+
+
+class Formula_OptCond_dHright(Formula_OptCond_dH):
+
+    def trace_ln(self, ik, inn1, inn2):
+        AA = self.AA[ik, inn1, :][:, inn2]
+        dH2 = self.dH.matrix[ik, inn2, :][:, inn2]
+        return cached_einsum("mnab,nl->ab", AA, dH2)
+
+
 
 class Formula_OptCondPert(Formula_OptCond):
 
