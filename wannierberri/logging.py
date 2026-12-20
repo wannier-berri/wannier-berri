@@ -25,7 +25,7 @@ def configure_logging(logfile="wannierberri.log",
                       logmode="a",
                       outfile="wannierberri.out",
                       output_level=OUTPUT,
-                      output_mode="w",
+                      output_mode="a",
                       console_level=logging.ERROR):
 
     root = logging.getLogger("wannierberri")
