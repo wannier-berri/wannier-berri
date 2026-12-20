@@ -762,7 +762,10 @@ class WannierData:
         if files is None:
             files = self._files.keys()
         for key in files:
-            self.get_file(key).to_w90_file(seedname)
+            if key == "mmn":
+                self.mmn.to_w90_file(seedname, bkvec=self.bkvec)
+            else:
+                self.get_file(key).to_w90_file(seedname)
 
 
     def get_file(self, key):
