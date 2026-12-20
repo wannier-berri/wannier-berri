@@ -58,7 +58,7 @@ def get_systems_dft(system, lam):
 
 
 
-@pytest.mark.parametrize("plot", [False, True])
+@pytest.mark.parametrize("plot", [False]) # Set to True to generate plots for visual inspection
 @pytest.mark.parametrize("lam", [1e-5, 3e-6])
 @pytest.mark.parametrize("system_type", ["Haldane", "dft"])
 def test_opt_cond(plot, lam, system_type, system_Fe_gpaw_soc_z_R):
