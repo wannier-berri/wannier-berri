@@ -380,22 +380,25 @@ class Data_K(System, abc.ABC):
         return A_H
 
     def get_pert_A_H(self, external_terms=True, key='pertHam'):
-        S = self.Xbar("pertHam", 0)
-        Sc = self.Xbar("pertHam", 1)
+        """
+        Note - it may behave poorly near degeneracies.
+        TODO: carefully consider the degenerate case
+        """
+        S = self.Xbar(key, 0)
+        Sc = self.Xbar(key, 1)
         V = self.Xbar("Ham", 1)
         dEi = self.dEig_inv
         T = -S * dEi
         dV = (Sc +
-              np.einsum("knla,klm->knma", V, T, optimize=True) -
-              np.einsum("knl,klma->knma", T, V, optimize=True))
-        Sd = np.einsum("knn->kn", S)
+              cached_einsum("knla,klm->knma", V, T, optimize=True) -
+              cached_einsum("knl,klma->knma", T, V, optimize=True))
+        Sd = cached_einsum("knn->kn", S)
         dS = Sd[:, None, :] - Sd[:, :, None]  # S_mm - S_nn
         dA = -1j * dEi[:, :, :, None] * dV - 1j * (dEi**2 * dS)[:, :, :, None] * V
-
         if external_terms:
             Xbar = self.Xbar("AA")
-            dA += (np.einsum("knla,klm->knma", Xbar, T, optimize=True) -
-                   np.einsum("knl,klma->knma", T, Xbar, optimize=True))
+            dA += (cached_einsum("knla,klm->knma", Xbar, T, optimize=True) -
+                   cached_einsum("knl,klma->knma", T, Xbar, optimize=True))
             if "pertAA" in self.system._XX_R:
                 dA += self.Xbar("pertAA")
         return dA

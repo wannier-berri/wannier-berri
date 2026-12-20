@@ -32,6 +32,7 @@ from .common_systems import (
     system_Fe_gpaw_soc_angle,
     system_Fe_gpaw_soc_angle_R,
     system_Fe_gpaw_soc_z,
+    system_Fe_gpaw_soc_z_R,
     system_Fe_gpaw_soc_111,
     data_Te_ASE,
     system_Te_ASE,
