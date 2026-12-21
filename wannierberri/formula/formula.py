@@ -1,10 +1,16 @@
 """some basic classes to construct formulae for evaluation"""
 
+from functools import lru_cache
+
 import numpy as np
 import abc
 from ..utility import hermitize
 from ..cached_einsum import cached_einsum
 from ..symmetry.point_symmetry import TransformProduct
+from collections.abc import Iterable
+
+import logging
+logger = logging.getLogger(__name__)
 
 
 class Formula(abc.ABC):
@@ -15,7 +21,8 @@ class Formula(abc.ABC):
                  CCab_antisym=False,
                  project_on_WF=None,
                  project_on_atoms=None,
-                 component=None
+                 component=None,
+                 symmetrize_as_scalar=False,
                  ):
         self.internal_terms = internal_terms
         self.external_terms = external_terms
@@ -33,6 +40,19 @@ class Formula(abc.ABC):
         self.project_WF = project_on_WF
         self.project_atoms = project_on_atoms
         self.component = _parse_component(component)
+        self.symmetrize_as_scalar = symmetrize_as_scalar
+        if self.symmetrize_as_scalar:
+            if self.get_component_ndim(self.ndim) != 0:
+                raise ValueError(
+                    "symmetrize_as_scalar=True is only one component is selected (e.g. component='x' or component=(0,))"
+                )
+            logger.warning(
+                "symmetrize_as_scalar=True treats the selected component as a scalar "
+                "during symmetrization and is only valid if that component is invariant under "
+                "the crystal point group; in general, compute the full tensor and slice afterward."
+                "USE WITH CAUTION ON YOUR OWN RISK!"
+            )
+
 
     def get_component(self, data):
         if self.component is None:
@@ -265,6 +285,7 @@ def get_comp_ndim(slice_tuple):
     return ndim
 
 
+@lru_cache(maxsize=None)
 def _parse_component(component):
     if component is None:
         return None
@@ -277,6 +298,19 @@ def _parse_component(component):
             return tuple(_SHC_AXIS_MAP[ch] for ch in component.lower())
         except KeyError:
             raise ValueError(message)
-    if any(i not in (0, 1, 2, slice(None)) for i in component):
+    if not isinstance(component, Iterable):
         raise ValueError(message)
+
+    def check_index(i):
+        if type(i) is int:
+            if i not in (0, 1, 2):
+                raise ValueError(message)
+        elif type(i) is slice:
+            if i.start not in (None, 0, 1, 2) or i.stop not in (None, 0, 1, 2) or i.step not in (None, 1):
+                raise ValueError(message)
+            return i
+        else:
+            raise ValueError(message)
+    for i in component:
+        check_index(i)
     return tuple(component)

@@ -448,7 +448,7 @@ class SHC(DynamicCalculator):
     ``component`` optionally selects a single Cartesian component (current, electric field, spin) as a 3-letter
     string (e.g. ``"xyz"``) or three 0-based integers in ``{0, 1, 2}``. By default, component selection requires
     ``use_irred_kpt=False`` and ``symmetrize=False``; for a symmetrized component in general, compute the full
-    tensor and slice it afterward. Pass ``allow_symmetrize_component=True`` to override this guard explicitly
+    tensor and slice it afterward. Pass ``symmetrize_as_scalar=True`` to override this guard explicitly
     (with a warning) when you know the selected component is invariant under the crystal point group.
     """
 
@@ -456,7 +456,7 @@ class SHC(DynamicCalculator):
     use_tetra_reactive_12 = True
     use_tetra_occupation = True  # the occupations are needed for the principal-value part, too
 
-    def __init__(self, SHC_type="ryoo", component=None, allow_symmetrize_component=False,
+    def __init__(self, SHC_type="ryoo",
                  shc_abc=None, **kwargs):
         if shc_abc is not None:
             raise ValueError(
@@ -464,26 +464,10 @@ class SHC(DynamicCalculator):
                 "use 0-based component=... (e.g. 'xyz' or (0, 1, 2)) instead; "
                 f"got shc_abc={shc_abc!r}"
             )
-        if component is not None:
-            from ..formula.formula import _parse_component
-            component = _parse_component(component)
-            if allow_symmetrize_component:
-                warnings.warn(
-                    "allow_symmetrize_component=True treats the selected SHC component as a scalar "
-                    "during symmetrization and is only valid if that component is invariant under "
-                    "the crystal point group; in general, compute the full tensor and slice afterward.",
-                    UserWarning,
-                    stacklevel=2,
-                )
         super().__init__(**kwargs)
-        self._allow_symmetrize_component = bool(allow_symmetrize_component)
-        self.kwargs_formula.update(dict(SHC_type=SHC_type, component=component))
+        self.kwargs_formula.update(dict(SHC_type=SHC_type))
         self.Formula = Formula_SHC
         self.constant_factor = factors.factor_shc
-
-    @property
-    def allow_symmetrize(self):
-        return self.kwargs_formula["component"] is None or self._allow_symmetrize_component
 
     def factor_omega(self, E1, E2, tetra_delta_12=None,
                      tetra_reactive_12=None, occupation=None):

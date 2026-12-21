@@ -56,6 +56,7 @@ class EnergyResult(Result):
             transformTR=None,
             transformInv=None,
             component=None,
+            symmetrize_as_scalar=False,
             rank=None,
             E_titles=("Efermi", "Omega"),
             comment="undocumented",
@@ -88,6 +89,7 @@ class EnergyResult(Result):
         self.transformInv = transformInv
         self.comment = comment
         self.component = component
+        self.symmetrize_as_scalar = symmetrize_as_scalar
         if self.component is not None:
             ncomp = get_comp_ndim(self.component)
             assert ncomp == self.rank, f"component is set to {self.component} but rank={self.rank} != {ncomp}"
@@ -299,17 +301,21 @@ class EnergyResult(Result):
 
     def transform(self, sym):
         if self.component is not None:
-            rank = len(self.component)
-            tmp = np.zeros(self.data.shape[:self.data.ndim - self.rank] + (3,) * rank, dtype=complex)
-            # print(f"transforming component {self.component} of {rank}, {self.rank=} tensor with shape {self.data.shape=} using {sym=}, {tmp.shape=}")
-            tmp[..., *self.component] = self.data.copy()
-            tmp_trans = sym.transform_tensor(tmp, rank, transformTR=self.transformTR, transformInv=self.transformInv)
-            data_trans = tmp_trans[..., *self.component].copy()
-            data_max = np.abs(data_trans).max()
-            tmp_trans[..., *self.component] = 0
-            tmp_trans_max = np.abs(tmp_trans).max()
-            if tmp_trans_max > 1e-6 * data_max:
-                raise RuntimeError(f"component {self.component} after transformation by {sym} creates non-zero components {tmp_trans_max} > 1e-6*{data_max}, which is not allowed\n{np.where(abs(tmp_trans) > 1e-6 * data_max)}")
+            if self.symmetrize_as_scalar:
+                assert self.rank == 0, f"symmetrize_as_scalar is True but rank={self.rank} != 0"
+                data_trans = sym.transform_scalar(self.data, transformTR=self.transformTR, transformInv=self.transformInv)
+            else:
+                rank = len(self.component)
+                tmp = np.zeros(self.data.shape[:self.data.ndim - self.rank] + (3,) * rank, dtype=complex)
+                # print(f"transforming component {self.component} of {rank}, {self.rank=} tensor with shape {self.data.shape=} using {sym=}, {tmp.shape=}")
+                tmp[..., *self.component] = self.data.copy()
+                tmp_trans = sym.transform_tensor(tmp, rank, transformTR=self.transformTR, transformInv=self.transformInv)
+                data_trans = tmp_trans[..., *self.component].copy()
+                data_max = np.abs(data_trans).max()
+                tmp_trans[..., *self.component] = 0
+                tmp_trans_max = np.abs(tmp_trans).max()
+                if tmp_trans_max > 1e-6 * data_max:
+                    raise RuntimeError(f"component {self.component} after transformation by {sym} creates non-zero components {tmp_trans_max} > 1e-6*{data_max}, which is not allowed\n{np.where(abs(tmp_trans) > 1e-6 * data_max)}")
         else:
             data_trans = sym.transform_tensor(self.data, self.rank,
                                       transformTR=self.transformTR,
@@ -325,4 +331,5 @@ class EnergyResult(Result):
             E_titles=self.E_titles,
             save_mode=self.save_mode,
             component=self.component,
+            symmetrize_as_scalar=self.symmetrize_as_scalar,
             comment=self.comment)
