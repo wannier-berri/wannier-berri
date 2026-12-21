@@ -1,7 +1,6 @@
 import numpy as np
 import abc
 import functools
-from operator import index
 import warnings
 from ..utility import Gaussian, Lorentzian, FermiDirac
 from ..cached_einsum import cached_einsum
@@ -294,9 +293,15 @@ class DynamicCalculator(Calculator, abc.ABC):
         except AttributeError:
             transformInv = formula.transformInv
 
+        try:
+            component = self.component
+        except AttributeError:
+            component = formula.component if hasattr(formula, 'component') else None
+
         return EnergyResult(
             [self.Efermi, self.omega], restot,
             transformTR=transformTR, transformInv=transformInv,
+            component=component,
             save_mode=self.save_mode
         )
 
@@ -407,34 +412,10 @@ class OpticalConductivity(DynamicCalculator):
 ###############################
 
 
-_SHC_AXIS_MAP = {"x": 0, "y": 1, "z": 2}
-
-
-def _parse_shc_component(component):
-    message = (
-        "component must be a 3-character string of 'x', 'y', 'z' or "
-        f"three 0-based integer indices in {{0, 1, 2}}; got {component!r}"
-    )
-    if isinstance(component, str):
-        lower = component.lower()
-        if len(lower) == 3 and all(ch in _SHC_AXIS_MAP for ch in lower):
-            return tuple(_SHC_AXIS_MAP[ch] for ch in lower)
-        raise ValueError(message)
-    try:
-        items = tuple(component)
-        if any(isinstance(i, (bool, np.bool_)) for i in items):
-            raise TypeError(message)
-        indices = tuple(index(i) for i in items)
-    except TypeError as exc:
-        raise ValueError(message) from exc
-    if len(indices) != 3 or any(i not in (0, 1, 2) for i in indices):
-        raise ValueError(message)
-    return indices
-
 
 class Formula_SHC(Formula):
 
-    def __init__(self, data_K, SHC_type='ryoo', component=None, shc_abc=None, **parameters):
+    def __init__(self, data_K, SHC_type='ryoo', shc_abc=None, **parameters):
         if shc_abc is not None:
             raise ValueError(
                 "shc_abc has been removed because it used 1-based indexing; "
@@ -446,9 +427,9 @@ class Formula_SHC(Formula):
         B = -1j * data_K.get_A_H(external_terms=self.external_terms)
         self.imAB = np.imag(A[:, :, :, :, None, :] * B.swapaxes(1, 2)[:, :, :, None, :, None])
         self.ndim = 3
-        if component is not None:
-            a, b, c = _parse_shc_component(component)
-            self.imAB = self.imAB[:, :, :, a, b, c]
+        if self.component is not None:
+            assert len(self.component) == 3, "component must be a 3-tuple of integers in {0, 1, 2}"
+            self.imAB = self.imAB[:, :, :, *self.component]
             self.ndim = 0
         self.transformTR = transform_ident
         self.transformInv = transform_ident
@@ -484,7 +465,8 @@ class SHC(DynamicCalculator):
                 f"got shc_abc={shc_abc!r}"
             )
         if component is not None:
-            component = _parse_shc_component(component)
+            from ..formula.formula import _parse_component
+            component = _parse_component(component)
             if allow_symmetrize_component:
                 warnings.warn(
                     "allow_symmetrize_component=True treats the selected SHC component as a scalar "
@@ -583,7 +565,7 @@ class ShiftCurrentFormula(Formula):
         self.transformInv = transform_odd
 
     def trace_ln(self, ik, inn1, inn2):
-        return self.Imn[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
+        return self.get_component(self.Imn[ik, inn1].sum(axis=0)[inn2].sum(axis=0))
 
 
 class ShiftCurrent(DynamicCalculator):

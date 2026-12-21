@@ -1365,6 +1365,33 @@ def test_Fe_gpaw_soc_z(system_Fe_gpaw_soc_z, check_Fe_gpaw_soc, use_symmetry):
                       extra_precision={"Morb_test": 1e-7, "ahc_test": 2e-7, 'Morb': 1e-8})
 
 
+@pytest.mark.parametrize("use_symmetry", [True, False])
+def test_Fe_gpaw_soc_z_component(system_Fe_gpaw_soc_z, use_symmetry, check_run):
+    from wannierberri.calculators.static import AHC
+    system = system_Fe_gpaw_soc_z
+    Efermi_Fe_gpaw = np.linspace(8.5, 10, 16)
+    param = {'Efermi': Efermi_Fe_gpaw, 'tetra': False}
+    calculators = {}
+    calculators['ahc_all'] = AHC(**param)
+    calculators['ahc_z'] = AHC(**param, kwargs_formula={'component': 'z'})
+
+    result = check_run(
+        system,
+        calculators,
+        fout_name=f"Fe_gpaw_soc_z",
+        suffix="symmetry" if use_symmetry else "nosymmetry",
+        use_symmetry=use_symmetry,
+        do_not_compare=True
+    )
+    data_z = result.results['ahc_z'].data
+    data_all = result.results['ahc_all'].data
+    assert np.max(np.abs(data_all[..., 0])) < 1e-06
+    assert np.max(np.abs(data_all[..., 1])) < 1e-06
+    assert np.max(np.abs(data_all[..., 2])) > 1
+    assert data_z.shape + (3,) == data_all.shape
+    assert result.results['ahc_all'].data[..., 2] == approx(result.results['ahc_z'].data, abs=1e-7)
+
+
 
 
 def test_Fe_gpaw_soc_z_tetra(system_Fe_gpaw_soc_z, check_Fe_gpaw_soc):

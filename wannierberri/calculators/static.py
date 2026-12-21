@@ -185,7 +185,9 @@ class StaticCalculator(Calculator):
             )
         else:
             res = EnergyResult(self.Efermi, restot[0], transformTR=formula.transformTR,
-                               transformInv=formula.transformInv, smoothers=[self.smoother], comment=self.comment,
+                               transformInv=formula.transformInv,
+                               component=formula.component,
+                               smoothers=[self.smoother], comment=self.comment,
                                save_mode=self.save_mode)
         return res
 

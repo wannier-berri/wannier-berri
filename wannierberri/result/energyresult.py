@@ -22,6 +22,8 @@ class EnergyResult(Result):
         |  Energy may also be an empty list, then the quantity does not depend on any energy (does it work?)
     data : array(float) or array(complex)
         | the data. The first dimensions should match the sizes of the Energies arrays. The rest should be equal to 3
+    component : tuple 
+        |  The component of the tensor, e.g. (0,1) for xy component of a rank-2 tensor
     smoothers :  a list of :class:`~wannierberri.smoother.Smoother`
         | smoothers, one per each energy variable (usually do not need to be set by the calculator function).
         | but are set automatically for Fermi levels and Omega's , and during the further * and + operations
@@ -51,6 +53,7 @@ class EnergyResult(Result):
             smoothers=None,
             transformTR=None,
             transformInv=None,
+            component=None,
             rank=None,
             E_titles=("Efermi", "Omega"),
             comment="undocumented",
@@ -81,6 +84,9 @@ class EnergyResult(Result):
         self.set_smoother(smoothers)
         self.transformTR = transformTR
         self.transformInv = transformInv
+        self.component = component
+        if self.component is not None:
+            assert self.rank == 0, f"component is set to {self.component} but rank={self.rank} != 0"
         self.comment = comment
 
     @classmethod
@@ -289,15 +295,39 @@ class EnergyResult(Result):
         return np.array([self._maxval, self._norm, self._normder])
 
     def transform(self, sym):
+        if self.component is not None:
+            rank = len(self.component)
+            tmp = np.zeros((3,) * rank, dtype=complex)
+            x0 = 1 + np.sqrt(11) * 1j
+            tmp[*self.component] = x0
+            tmp_trans = sym.transform_tensor(tmp, rank, transformTR=self.transformTR, transformInv=self.transformInv)
+            component_trans = tmp_trans[*self.component].copy()
+            tmp_trans[*self.component] = 0
+            if np.linalg.norm(tmp_trans) > 1e-8:
+                raise RuntimeError(f"component {self.component} after transformation by {sym} creates non-zero components {tmp_trans}, which is not allowed")
+            if abs(component_trans - x0) < 1e-8:
+                data_trans = self.data.copy()
+            elif abs(component_trans - (-x0)) < 1e-8:
+                data_trans = -self.data.copy()
+            elif abs(component_trans - x0.conjugate()) < 1e-8:
+                data_trans = self.data.copy().conjugate()
+            elif abs(component_trans - (-x0.conjugate())) < 1e-8:
+                data_trans = -self.data.copy().conjugate()
+            else:
+                raise RuntimeError(f"component {self.component} after transformation by {sym} creates component {component_trans}, which is not allowed")
+        else:
+            data_trans = sym.transform_tensor(self.data, self.rank,
+                                      transformTR=self.transformTR,
+                                      transformInv=self.transformInv)
+
         return self.__class__(
             Energies=self.Energies,
-            data=sym.transform_tensor(self.data, self.rank,
-                                      transformTR=self.transformTR,
-                                      transformInv=self.transformInv),
+            data=data_trans,
             smoothers=self.smoothers,
             transformTR=self.transformTR,
             transformInv=self.transformInv,
             rank=self.rank,
             E_titles=self.E_titles,
             save_mode=self.save_mode,
+            component=self.component,
             comment=self.comment)

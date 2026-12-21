@@ -15,6 +15,7 @@ class Formula(abc.ABC):
                  CCab_antisym=False,
                  project_on_WF=None,
                  project_on_atoms=None,
+                 component=None
                  ):
         self.internal_terms = internal_terms
         self.external_terms = external_terms
@@ -31,6 +32,13 @@ class Formula(abc.ABC):
         self.transformInv = transformInv
         self.project_WF = project_on_WF
         self.project_atoms = project_on_atoms
+        self.component = _parse_component(component)
+
+    def get_component(self, data):
+        if self.component is None:
+            return data
+        else:
+            return data[..., *self.component]
 
 
 class Formula_ln(Formula):
@@ -91,16 +99,16 @@ class Matrix_ln(Formula_ln):
         self.matrix = matrix
 
     def ln(self, ik, inn, out):
-        return self.matrix[ik][out][:, inn]
+        return self.get_component(self.matrix[ik][out][:, inn])
 
     def nn(self, ik, inn, out):
-        return self.matrix[ik][inn][:, inn]
+        return self.get_component(self.matrix[ik][inn][:, inn])
 
 
 class Matrix_GenDer_ln(Formula_ln):
     "generalized erivative of Matrix_ln"
 
-    def __init__(self, matrix, matrix_comader, D, transformTR=None, transformInv=None):
+    def __init__(self, matrix, matrix_comader, D, transformTR=None, transformInv=None, component=None):
         self.A = matrix
         self.dA = matrix_comader
         self.D = D
@@ -109,18 +117,19 @@ class Matrix_GenDer_ln(Formula_ln):
             self.transformTR = transformTR
         if transformInv is not None:
             self.transformInv = transformInv
+        self.component = _parse_component(component)
 
     def nn(self, ik, inn, out):
         summ = self.dA.nn(ik, inn, out)
         summ -= cached_einsum("mld,lnb...->mnb...d", self.D.nl(ik, inn, out), self.A.ln(ik, inn, out))
         summ += cached_einsum("mlb...,lnd->mnb...d", self.A.nl(ik, inn, out), self.D.ln(ik, inn, out))
-        return summ
+        return self.get_component(summ)
 
     def ln(self, ik, inn, out):
         summ = self.dA.ln(ik, inn, out)
         summ -= cached_einsum("mld,lnb...->mnb...d", self.D.ln(ik, inn, out), self.A.nn(ik, inn, out))
         summ += cached_einsum("mlb...,lnd->mnb...d", self.A.ll(ik, inn, out), self.D.ln(ik, inn, out))
-        return summ
+        return self.get_component(summ)
 
 
 class FormulaProduct(Formula_ln):
@@ -129,6 +138,12 @@ class FormulaProduct(Formula_ln):
     def __init__(self, formula_list, name="unknown", hermitian=False):
         if type(formula_list) not in (list, tuple):
             formula_list = [formula_list]
+        comp_list = [f.component for f in formula_list]
+        if any(comp is None for comp in comp_list):
+            assert all(comp is None for comp in comp_list), "all formulae must have component=None or all must have component specified"
+            self.component = None
+        else:
+            self.component = sum(comp_list, start=())
         self.transformTR = TransformProduct(f.transformTR for f in formula_list)
         self.transformInv = TransformProduct(f.transformInv for f in formula_list)
         self.name = name
@@ -150,7 +165,7 @@ class FormulaProduct(Formula_ln):
             res = cached_einsum(line, res, mat)
         if self.hermitian:
             res = hermitize(res, 0, 1)
-        return np.array(res, dtype=complex)
+        return self.get_component(np.array(res, dtype=complex))
 
     def ln(self, ik, inn, out):
         raise NotImplementedError()
@@ -173,6 +188,9 @@ class FormulaSum(Formula_ln):
     def __init__(self, formula_list, sign, index_list, name="unknown"):
         if type(formula_list) not in (list, tuple):
             formula_list = [formula_list]
+        comp_list = [f.component for f in formula_list]
+        assert all(comp == comp_list[0] for comp in comp_list), "all formulae must have same component"
+        self.component = comp_list[0]
         assert len(formula_list) > 0, 'formula_list is empty'
         TRodd_list = [f.transformTR.factor for f in formula_list]
         Iodd_list = [f.transformInv.factor for f in formula_list]
@@ -193,7 +211,7 @@ class FormulaSum(Formula_ln):
         res = self.sign[0] * matrices[0]
         for mat, sign, index in zip(matrices[1:], self.sign[1:], self.index[1:]):
             res += sign * cached_einsum('MN' + index + '->MN' + self.index[0], mat)
-        return np.array(res, dtype=complex)
+        return self.get_component(np.array(res, dtype=complex))
 
     def ln(self, ik, inn, out):
         raise NotImplementedError()
@@ -208,6 +226,7 @@ class DeltaProduct(Formula_ln):
 
     def __init__(self, delta_f, formula, einsumstr):
         self.formula = formula
+        self.component = formula.component
         self.delta_f = delta_f
         self.transformTR = self.formula.transformTR
         self.transformInv = self.formula.transformInv
@@ -217,7 +236,35 @@ class DeltaProduct(Formula_ln):
     def nn(self, ik, inn, out):
         matrix = self.formula.nn(ik, inn, out)
         res = cached_einsum(self.einsumstr, self.delta_f, matrix)
-        return np.array(res, dtype=complex)
+        return self.get_component(np.array(res, dtype=complex))
 
     def ln(self, ik, inn, out):
         raise NotImplementedError()
+
+
+_SHC_AXIS_MAP = {"x": 0, "y": 1, "z": 2}
+
+
+def _parse_component(component):
+    if component is None:
+        return None
+    from operator import index
+    message = (
+        "component must be a 3-character string of 'x', 'y', 'z' or "
+        f"three 0-based integer indices in {{0, 1, 2}}; got {component!r}"
+    )
+    if isinstance(component, str):
+        lower = component.lower()
+        if all(ch in _SHC_AXIS_MAP for ch in lower):
+            return tuple(_SHC_AXIS_MAP[ch] for ch in lower)
+        raise ValueError(message)
+    try:
+        items = tuple(component)
+        if any(isinstance(i, (bool, np.bool_)) for i in items):
+            raise TypeError(message)
+        indices = tuple(index(i) for i in items)
+    except TypeError as exc:
+        raise ValueError(message) from exc
+    if any(i not in (0, 1, 2) for i in indices):
+        raise ValueError(message)
+    return indices

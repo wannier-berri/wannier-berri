@@ -181,32 +181,43 @@ class Omega(Formula_ln):
             self.A = data_K.covariant('AA')
             self.O = data_K.covariant(self.key_OO)
 
-        self.ndim = 1
+        self.ndim = 1 if self.component is None else 0
         self.transformTR = transform_odd
         self.transformInv = transform_ident
 
     def nn(self, ik, inn, out):
-        summ = np.zeros((len(inn), len(inn), 3), dtype=complex)
+        if self.component is None:
+            component = (slice(None),)
+            summ = np.zeros((len(inn), len(inn), 3), dtype=complex)
+            einsum_str = "mlc,lnc->mnc"
+            alpha_A_loc = alpha_A
+            beta_A_loc = beta_A
+        else:
+            component = self.component
+            summ = np.zeros((len(inn), len(inn)), dtype=complex)
+            alpha_A_loc = alpha_A[*component]
+            beta_A_loc = beta_A[*component]
+            einsum_str = "ml,ln->mn"
 
         if self.internal_terms:
             summ += -1j * cached_einsum(
-                "mlc,lnc->mnc",
-                self.D.nl(ik, inn, out)[:, :, alpha_A],
-                self.D.ln(ik, inn, out)[:, :, beta_A])
+                einsum_str,
+                self.D.nl(ik, inn, out)[:, :, alpha_A_loc],
+                self.D.ln(ik, inn, out)[:, :, beta_A_loc])
         if self.external_terms:
-            summ += 0.5 * self.O.nn(ik, inn, out)
+            summ += 0.5 * self.O.nn(ik, inn, out)[..., *component]
             summ += -1 * cached_einsum(
-                "mlc,lnc->mnc",
-                self.D.nl(ik, inn, out)[:, :, alpha_A],
-                self.A.ln(ik, inn, out)[:, :, beta_A])
+                einsum_str,
+                self.D.nl(ik, inn, out)[:, :, alpha_A_loc],
+                self.A.ln(ik, inn, out)[:, :, beta_A_loc])
             summ += +1 * cached_einsum(
-                "mlc,lnc->mnc",
-                self.D.nl(ik, inn, out)[:, :, beta_A],
-                self.A.ln(ik, inn, out)[:, :, alpha_A])
+                einsum_str,
+                self.D.nl(ik, inn, out)[:, :, beta_A_loc],
+                self.A.ln(ik, inn, out)[:, :, alpha_A_loc])
             summ += -1j * cached_einsum(
-                "mlc,lnc->mnc",
-                self.A.nn(ik, inn, out)[:, :, alpha_A],
-                self.A.nn(ik, inn, out)[:, :, beta_A])
+                einsum_str,
+                self.A.nn(ik, inn, out)[:, :, alpha_A_loc],
+                self.A.nn(ik, inn, out)[:, :, beta_A_loc])
 
         summ += summ.swapaxes(0, 1).conj()
         return summ
@@ -366,7 +377,8 @@ class DerSpin(Matrix_GenDer_ln):
 
 
 class Der2Spin(Formula_ln):
-    def __init__(self, data_K):
+    def __init__(self, data_K, **parameters):
+        super().__init__(data_K, **parameters)
         self.dD = DerDcov(data_K)
         self.D = Dcov(data_K)
         self.S = data_K.covariant('SS')
