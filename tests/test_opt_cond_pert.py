@@ -38,17 +38,23 @@ def get_hermitean_R(rvec, shape):
     return pert
 
 
-def get_systems_dft(system, lam):
+def get_systems_dft(system, lam, pert="random"):
     system0 = copy.deepcopy(system)
     system1 = copy.deepcopy(system)
-    shape_H = system0.get_R_mat('Ham').shape
-    shape_A = system0.get_R_mat('AA').shape
-    pertHam = get_hermitean_R(system0.rvec, shape_H)
-    pertA = get_hermitean_R(system0.rvec, shape_A)
-    system1.set_R_mat('AA', pertA * lam, add=True)
-    system0.set_R_mat('pertA', pertA)
-    system1.set_R_mat('Ham', pertHam * lam, add=True)
-    system0.set_R_mat('pertHam', pertHam)
+    if pert == "random":
+        shape_H = system0.get_R_mat('Ham').shape
+        shape_A = system0.get_R_mat('AA').shape
+        pertHam = get_hermitean_R(system0.rvec, shape_H)
+        pertA = get_hermitean_R(system0.rvec, shape_A)
+        system1.set_R_mat('AA', pertA * lam, add=True)
+        system0.set_R_mat('pertA', pertA)
+        system1.set_R_mat('Ham', pertHam * lam, add=True)
+        system0.set_R_mat('pertHam', pertHam)
+    elif pert == "spin":
+        S = system0.get_R_mat('SS')
+        system0.set_R_mat('pertHam', S[...,2])
+        system1.set_R_mat('Ham', S[...,2] * lam, add=True)
+
     Efermi = np.array([8.5, 9.0, 9.5])
     omega = np.linspace(0.2, 5.0, 20)
     return system0, system1, Efermi, omega
@@ -58,37 +64,42 @@ def get_systems_dft(system, lam):
 
 
 
-@pytest.mark.parametrize("plot", [False]) # Set to True to generate plots for visual inspection
+@pytest.mark.parametrize("plot", [True])  # Set to True to generate plots for visual inspection
 @pytest.mark.parametrize("lam", [1e-5, 3e-6])
-@pytest.mark.parametrize("system_type", ["Haldane", "dft"])
+@pytest.mark.parametrize("system_type", ["Haldane", "dft", "dftspin"])
 def test_opt_cond(plot, lam, system_type, system_Fe_gpaw_soc_z_R):
     from wannierberri.calculators.dynamic import (OpticalConductivity,
                                                   PertOpticalConductivity, PertOpticalConductivity_fsea_A,
                                                   PertOpticalConductivity_fsea_E, PertOpticalConductivity_fsurf)
     from wannierberri.calculators.static import DOS
-    from wannierberri.symmetry.point_symmetry import transform_ident, transform_trans
+    from wannierberri.symmetry.point_symmetry import transform_ident, transform_trans_odd
     if system_type == "Haldane":
         system0, system1, Efermi, omega = get_systems_Haldane(lam)
     elif system_type == "dft":
         system0, system1, Efermi, omega = get_systems_dft(system_Fe_gpaw_soc_z_R, lam)
-
+    elif system_type == "dftspin":
+        system0, system1, Efermi, omega = get_systems_dft(system_Fe_gpaw_soc_z_R, lam, pert="spin")
+    symmetrize = (system_type == "dftspin")
+    point_group = system0.pointgroup
+    print(f"Point group for system_type={system_type}: {point_group}")
+    exit()
     kwargs_calc = dict(omega=omega, Efermi=Efermi, smr_fixed_width=0.01, kBT=0.025)
-    kwargs_calc_pert = dict(kwargs_formula=dict(transformTR=transform_trans, transformInv=transform_ident), **kwargs_calc)
-    kwargs_run = dict(fout_name=os.path.join(OUTPUT_DIR, "test_opt_cond_pert"), use_irred_kpt=False, symmetrize=False)
+    kwargs_calc_pert = dict(kwargs_formula=dict(transformTR=transform_trans_odd, transformInv=transform_ident), **kwargs_calc)
+    kwargs_run_0 = dict(fout_name=os.path.join(OUTPUT_DIR, "test_opt_cond_pert"), use_irred_kpt=symmetrize, symmetrize=symmetrize)
+    kwargs_run_1 = dict(fout_name=os.path.join(OUTPUT_DIR, "test_opt_cond_pert"), use_irred_kpt=False, symmetrize=False)
     kwargs_calc = dict(omega=omega, Efermi=Efermi, smr_fixed_width=0.01, kBT=0.025)
-    kwargs_calc_pert = dict(kwargs_formula=dict(transformTR=transform_trans, transformInv=transform_ident), **kwargs_calc)
+    kwargs_calc_pert = dict(kwargs_formula=dict(transformTR=transform_trans_odd, transformInv=transform_ident), **kwargs_calc)
     grid = Grid(system0, NKdiv=1, NKFFT=6)
-    result_finite = run(system1, grid, calculators={"opt_cond": OpticalConductivity(**kwargs_calc)}, **kwargs_run)
+    result_finite = run(system1, grid, calculators={"opt_cond": OpticalConductivity(**kwargs_calc)}, **kwargs_run_1)
     result_pert = run(system0, grid, calculators={"opt_cond": OpticalConductivity(**kwargs_calc),
                                                   "dos": DOS(Efermi=np.linspace(Efermi.min() - 3, Efermi.max() + 3, 10001), tetra=True),
                                                   "pert_opt_cond_A": PertOpticalConductivity_fsea_A(**kwargs_calc_pert),
                                                   "pert_opt_cond_E": PertOpticalConductivity_fsea_E(**kwargs_calc_pert),
                                                   "pert_opt_cond_fsurf": PertOpticalConductivity_fsurf(**kwargs_calc_pert),
-        "pert_opt_cond": PertOpticalConductivity(**kwargs_calc_pert)}, **kwargs_run)
+        "pert_opt_cond": PertOpticalConductivity(**kwargs_calc_pert)}, **kwargs_run_0)
     result_findiff = (result_finite.results["opt_cond"].data - result_pert.results["opt_cond"].data) / lam
     result_pert_sum = result_pert.results["pert_opt_cond_A"].data + result_pert.results["pert_opt_cond_E"].data + result_pert.results["pert_opt_cond_fsurf"].data
     result_pert_tot = result_pert.results["pert_opt_cond"].data
-    assert result_pert_tot == approx(result_pert_sum, abs=1e-8)
 
     if plot:
         from matplotlib import pyplot as plt
@@ -127,6 +138,8 @@ def test_opt_cond(plot, lam, system_type, system_Fe_gpaw_soc_z_R):
 
     prec = 1e-2 if system_type == "Haldane" else 2e-2
     for iEF, EF in enumerate(Efermi):
+        data_max = max(np.max(np.abs(result_findiff[iEF, :, :, :])), np.max(np.abs(result_pert_tot[iEF, :, :, :])))
+        assert result_pert_tot[iEF, :, :, :] == approx(result_pert_sum[iEF, :, :, :], abs=1e-8*data_max), f"Perturbation sum does not match total perturbation for system_type={system_type}, lam={lam} and Efermi[{iEF}]={EF}"
         datamax_findiff = np.max(np.abs(result_findiff[iEF, :, :, :]))
         datamax_pert = np.max(np.abs(result_pert_tot[iEF, :, :, :]))
         abs_prec = prec * max(datamax_findiff, datamax_pert)

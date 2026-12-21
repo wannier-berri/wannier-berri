@@ -522,6 +522,8 @@ transform_odd_conj = Transform(factor=-1, conj=True)
 transform_odd_trans_021 = Transform(factor=-1, transpose_axes=(0, 2, 1))
 transform_odd_trans_102 = Transform(factor=-1, transpose_axes=(1, 0, 2))
 transform_trans = Transform(transpose_axes=(1, 0))
+transform_trans_odd = Transform(transpose_axes=(1, 0), factor=-1)
+
 
 
 def transform_from_dict(dic, key):
