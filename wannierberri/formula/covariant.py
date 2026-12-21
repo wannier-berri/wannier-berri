@@ -3,7 +3,7 @@ import numpy as np
 from .basic import FormulaSymmetric, tildeFab, tildeFab_d
 from .elementary import Dcov, DerDcov, Der2Dcov, InvMass, DerWln, Eavln, DEinv_ln
 from ..utility import alpha_A, beta_A, cached_einsum, delta_f, hermitize
-from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln, FormulaProduct, FormulaSum, DeltaProduct
+from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln, FormulaProduct, FormulaSum, DeltaProduct, _parse_component
 from ..symmetry.point_symmetry import transform_ident, transform_odd
 
 
@@ -181,32 +181,43 @@ class Omega(Formula_ln):
             self.A = data_K.covariant('AA')
             self.O = data_K.covariant(self.key_OO)
 
-        self.ndim = 1
+        self.ndim = self.get_component_ndim(1)
         self.transformTR = transform_odd
         self.transformInv = transform_ident
 
     def nn(self, ik, inn, out):
-        summ = np.zeros((len(inn), len(inn), 3), dtype=complex)
+        if self.component is None:
+            component = (slice(None),)
+            summ = np.zeros((len(inn), len(inn), 3), dtype=complex)
+            einsum_str = "mlc,lnc->mnc"
+            alpha_A_loc = alpha_A
+            beta_A_loc = beta_A
+        else:
+            component = self.component
+            summ = np.zeros((len(inn), len(inn)), dtype=complex)
+            alpha_A_loc = alpha_A[*component]
+            beta_A_loc = beta_A[*component]
+            einsum_str = "ml,ln->mn"
 
         if self.internal_terms:
             summ += -1j * cached_einsum(
-                "mlc,lnc->mnc",
-                self.D.nl(ik, inn, out)[:, :, alpha_A],
-                self.D.ln(ik, inn, out)[:, :, beta_A])
+                einsum_str,
+                self.D.nl(ik, inn, out)[:, :, alpha_A_loc],
+                self.D.ln(ik, inn, out)[:, :, beta_A_loc])
         if self.external_terms:
-            summ += 0.5 * self.O.nn(ik, inn, out)
+            summ += 0.5 * self.O.nn(ik, inn, out)[..., *component]
             summ += -1 * cached_einsum(
-                "mlc,lnc->mnc",
-                self.D.nl(ik, inn, out)[:, :, alpha_A],
-                self.A.ln(ik, inn, out)[:, :, beta_A])
+                einsum_str,
+                self.D.nl(ik, inn, out)[:, :, alpha_A_loc],
+                self.A.ln(ik, inn, out)[:, :, beta_A_loc])
             summ += +1 * cached_einsum(
-                "mlc,lnc->mnc",
-                self.D.nl(ik, inn, out)[:, :, beta_A],
-                self.A.ln(ik, inn, out)[:, :, alpha_A])
+                einsum_str,
+                self.D.nl(ik, inn, out)[:, :, beta_A_loc],
+                self.A.ln(ik, inn, out)[:, :, alpha_A_loc])
             summ += -1j * cached_einsum(
-                "mlc,lnc->mnc",
-                self.A.nn(ik, inn, out)[:, :, alpha_A],
-                self.A.nn(ik, inn, out)[:, :, beta_A])
+                einsum_str,
+                self.A.nn(ik, inn, out)[:, :, alpha_A_loc],
+                self.A.nn(ik, inn, out)[:, :, beta_A_loc])
 
         summ += summ.swapaxes(0, 1).conj()
         return summ
@@ -360,13 +371,15 @@ class ProjectOnWF(Matrix_ln):
 
 class DerSpin(Matrix_GenDer_ln):
 
-    def __init__(self, data_K):
+    def __init__(self, data_K, component=None):
+        self.component = _parse_component(component)
         s = data_K.covariant('SS', gender=1)
         self.__dict__.update(s.__dict__)
 
 
 class Der2Spin(Formula_ln):
-    def __init__(self, data_K):
+    def __init__(self, data_K, **parameters):
+        super().__init__(data_K, **parameters)
         self.dD = DerDcov(data_K)
         self.D = Dcov(data_K)
         self.S = data_K.covariant('SS')
@@ -793,7 +806,7 @@ class SpinOmega(Formula_ln):
         self.D = data_K.Dcov
         self.J = SpinVelocity(data_K, spin_current_type, external_terms=self.external_terms)
         self.dEinv = DEinv_ln(data_K)
-        self.ndim = 3
+        self.ndim = self.get_component_ndim(3)
         self.transformTR = transform_ident
         self.transformInv = transform_ident
 
@@ -810,7 +823,7 @@ class SpinOmega(Formula_ln):
 
         summ += -2 * cached_einsum("mlas,lnb->mnabs", j_over_de, v_over_de).imag
 
-        return summ
+        return self.get_component(summ)
 
     def ln(self, ik, inn, out):
         raise NotImplementedError()
