@@ -148,13 +148,22 @@ class MMN(W90_file):
                    bk_reorder=bk_reorder,
                    NK=NK)
 
-    def to_w90_file(self, seedname):
+    def to_w90_file(self, seedname, bkvec):
+        """write the overlaps in Wannier90 `.mmn` format
+
+        Parameters
+        ----------
+        seedname : str
+            the prefix of the file (without the `.mmn` extension)
+        bkvec : :class:`~wannierberri.w90files.bkvectors.BKVectors`
+            the b-vectors; `data[ik][ib]` is stored in the order of `bkvec.neighbours[ik]` and `bkvec.G[ik]`
+        """
         f_mmn_out = open(seedname + ".mmn", "w")
         f_mmn_out.write("MMN file\n")
         f_mmn_out.write(f"{self.NB} {self.NK} {self.NNB}\n")
         for ik in range(self.NK):
             for ib in range(self.NNB):
-                f_mmn_out.write(f"{ik + 1} {self.neighbours[ik, ib] + 1} {' '.join(map(str, self.G[ik][ib]))}\n")
+                f_mmn_out.write(f"{ik + 1} {bkvec.neighbours[ik][ib] + 1} {' '.join(map(str, bkvec.G[ik][ib]))}\n")
                 for m in range(self.NB):
                     for n in range(self.NB):
                         f_mmn_out.write(f"{self.data[ik][ib, n, m].real} {self.data[ik][ib, n, m].imag}\n")
