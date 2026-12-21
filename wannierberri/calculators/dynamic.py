@@ -8,6 +8,7 @@ from ..grid.simplex import omega_intervals
 from ..result import EnergyResult
 from .calculator import Calculator
 from ..formula.covariant import SpinVelocity
+from ..formula.formula import get_comp_ndim
 from ..formula import Formula
 from copy import copy
 from ..symmetry.point_symmetry import transform_ident, transform_trans, transform_odd, transform_odd_trans_021
@@ -371,8 +372,8 @@ class Formula_OptCond(Formula):
     def __init__(self, data_K, **parameters):
         super().__init__(data_K, **parameters)
         A = data_K.get_A_H(external_terms=self.external_terms)
-        self.AA = 1j * A[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :]
-        self.ndim = 2
+        self.AA = self.get_component(1j * A[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :])
+        self.ndim = get_comp_ndim(self.component) if self.component is not None else 2
         self.transformTR = transform_trans
         self.transformInv = transform_ident
 

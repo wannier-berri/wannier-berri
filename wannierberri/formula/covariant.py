@@ -3,7 +3,7 @@ import numpy as np
 from .basic import FormulaSymmetric, tildeFab, tildeFab_d
 from .elementary import Dcov, DerDcov, Der2Dcov, InvMass, DerWln, Eavln, DEinv_ln
 from ..utility import alpha_A, beta_A, cached_einsum, delta_f, hermitize
-from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln, FormulaProduct, FormulaSum, DeltaProduct
+from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln, FormulaProduct, FormulaSum, DeltaProduct, _parse_component, get_comp_ndim
 from ..symmetry.point_symmetry import transform_ident, transform_odd
 
 
@@ -371,7 +371,8 @@ class ProjectOnWF(Matrix_ln):
 
 class DerSpin(Matrix_GenDer_ln):
 
-    def __init__(self, data_K):
+    def __init__(self, data_K, component=None):
+        self.component = _parse_component(component)
         s = data_K.covariant('SS', gender=1)
         self.__dict__.update(s.__dict__)
 
@@ -805,7 +806,7 @@ class SpinOmega(Formula_ln):
         self.D = data_K.Dcov
         self.J = SpinVelocity(data_K, spin_current_type, external_terms=self.external_terms)
         self.dEinv = DEinv_ln(data_K)
-        self.ndim = 3
+        self.ndim = 3 if self.component is None else get_comp_ndim(self.component)
         self.transformTR = transform_ident
         self.transformInv = transform_ident
 
@@ -822,7 +823,7 @@ class SpinOmega(Formula_ln):
 
         summ += -2 * cached_einsum("mlas,lnb->mnabs", j_over_de, v_over_de).imag
 
-        return summ
+        return self.get_component(summ)
 
     def ln(self, ik, inn, out):
         raise NotImplementedError()

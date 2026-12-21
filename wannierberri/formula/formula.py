@@ -242,29 +242,36 @@ class DeltaProduct(Formula_ln):
         raise NotImplementedError()
 
 
-_SHC_AXIS_MAP = {"x": 0, "y": 1, "z": 2}
+
+_SHC_AXIS_MAP = {"x": 0, "y": 1, "z": 2, ":": slice(None)}
+
+
+def get_comp_ndim(slice_tuple):
+    ndim = 0
+    if slice_tuple is None:
+        return None
+    for i in slice_tuple:
+        if isinstance(i, int):
+            continue
+        elif isinstance(i, slice):
+            ndim += 1
+        else:
+            raise ValueError(f"slice_tuple must be a tuple of int or slice; got {slice_tuple!r}")
+    return ndim
 
 
 def _parse_component(component):
     if component is None:
         return None
-    from operator import index
     message = (
         "component must be a 3-character string of 'x', 'y', 'z' or "
         f"three 0-based integer indices in {{0, 1, 2}}; got {component!r}"
     )
     if isinstance(component, str):
-        lower = component.lower()
-        if all(ch in _SHC_AXIS_MAP for ch in lower):
-            return tuple(_SHC_AXIS_MAP[ch] for ch in lower)
+        try:
+            return tuple(_SHC_AXIS_MAP[ch] for ch in component.lower())
+        except KeyError:
+            raise ValueError(message)
+    if any(i not in (0, 1, 2, slice(None)) for i in component):
         raise ValueError(message)
-    try:
-        items = tuple(component)
-        if any(isinstance(i, (bool, np.bool_)) for i in items):
-            raise TypeError(message)
-        indices = tuple(index(i) for i in items)
-    except TypeError as exc:
-        raise ValueError(message) from exc
-    if any(i not in (0, 1, 2) for i in indices):
-        raise ValueError(message)
-    return indices
+    return tuple(component)
