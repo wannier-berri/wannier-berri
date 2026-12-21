@@ -292,9 +292,15 @@ class DynamicCalculator(Calculator, abc.ABC):
         except AttributeError:
             transformInv = formula.transformInv
 
+        try:
+            component = self.component
+        except AttributeError:
+            component = formula.component if hasattr(formula, 'component') else None
+
         return EnergyResult(
             [self.Efermi, self.omega], restot,
             transformTR=transformTR, transformInv=transformInv,
+            component=component,
             save_mode=self.save_mode
         )
 
@@ -350,6 +356,18 @@ class JDOS(DynamicCalculator):
 #    Optical Conductivity      #
 ################################
 
+class Formula_OptCond(Formula):
+
+    def __init__(self, data_K, **parameters):
+        super().__init__(data_K, **parameters)
+        A = data_K.get_A_H(external_terms=self.external_terms)
+        self.AA = self.get_component(1j * A[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :])
+        self.ndim = self.get_component_ndim(2)
+        self.transformTR = transform_trans
+        self.transformInv = transform_ident
+
+    def trace_ln(self, ik, inn1, inn2):
+        return self.AA[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
 
 
 class OpticalConductivity(DynamicCalculator):
@@ -470,7 +488,7 @@ class SHC(DynamicCalculator):
     ``component`` optionally selects a single Cartesian component (current, electric field, spin) as a 3-letter
     string (e.g. ``"xyz"``) or three 0-based integers in ``{0, 1, 2}``. By default, component selection requires
     ``use_irred_kpt=False`` and ``symmetrize=False``; for a symmetrized component in general, compute the full
-    tensor and slice it afterward. Pass ``allow_symmetrize_component=True`` to override this guard explicitly
+    tensor and slice it afterward. Pass ``symmetrize_as_scalar=True`` to override this guard explicitly
     (with a warning) when you know the selected component is invariant under the crystal point group.
     """
 
@@ -478,7 +496,7 @@ class SHC(DynamicCalculator):
     use_tetra_reactive_12 = True
     use_tetra_occupation = True  # the occupations are needed for the principal-value part, too
 
-    def __init__(self, SHC_type="ryoo", component=None, allow_symmetrize_component=False,
+    def __init__(self, SHC_type="ryoo",
                  shc_abc=None, **kwargs):
         from ..formula.dynamic import Formula_SHC, _parse_shc_component
         if shc_abc is not None:
@@ -487,25 +505,10 @@ class SHC(DynamicCalculator):
                 "use 0-based component=... (e.g. 'xyz' or (0, 1, 2)) instead; "
                 f"got shc_abc={shc_abc!r}"
             )
-        if component is not None:
-            component = _parse_shc_component(component)
-            if allow_symmetrize_component:
-                warnings.warn(
-                    "allow_symmetrize_component=True treats the selected SHC component as a scalar "
-                    "during symmetrization and is only valid if that component is invariant under "
-                    "the crystal point group; in general, compute the full tensor and slice afterward.",
-                    UserWarning,
-                    stacklevel=2,
-                )
         super().__init__(**kwargs)
-        self._allow_symmetrize_component = bool(allow_symmetrize_component)
-        self.kwargs_formula.update(dict(SHC_type=SHC_type, component=component))
+        self.kwargs_formula.update(dict(SHC_type=SHC_type))
         self.Formula = Formula_SHC
         self.constant_factor = factors.factor_shc
-
-    @property
-    def allow_symmetrize(self):
-        return self.kwargs_formula["component"] is None or self._allow_symmetrize_component
 
     def factor_omega(self, E1, E2, tetra_delta_12=None,
                      tetra_reactive_12=None, occupation=None):

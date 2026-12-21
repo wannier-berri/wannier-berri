@@ -1365,6 +1365,60 @@ def test_Fe_gpaw_soc_z(system_Fe_gpaw_soc_z, check_Fe_gpaw_soc, use_symmetry):
                       extra_precision={"Morb_test": 1e-7, "ahc_test": 2e-7, 'Morb': 1e-8})
 
 
+@pytest.mark.parametrize("use_symmetry", [True, False])
+def test_Fe_gpaw_soc_z_component(system_Fe_gpaw_soc_z, use_symmetry, check_run):
+    from wannierberri.calculators.static import AHC, SHC
+    from wannierberri.calculators.dynamic import OpticalConductivity
+    system = system_Fe_gpaw_soc_z
+    Efermi_Fe_gpaw = np.linspace(8.5, 10, 16)
+    param = {'Efermi': Efermi_Fe_gpaw, 'tetra': False}
+    calculators = {}
+    calculators['ahc_all'] = AHC(**param)
+    calculators['ahc_z'] = AHC(**param, kwargs_formula={'component': 'z'})
+    kwargs_opt = {'Efermi': np.array([9.0]),
+                  'omega': np.linspace(1.0, 7.0, 2),
+                  'smr_fixed_width': 0.1,
+                  'kBT': 0.1}
+    calculators['opt_all'] = OpticalConductivity(**kwargs_opt)
+    calculators['opt_zz'] = OpticalConductivity(**kwargs_opt, kwargs_formula={'component': 'zz'})
+    calculators['SHC_all'] = SHC(**param, kwargs_formula={"spin_current_type": "simple"})
+    calculators['SHC_::z'] = SHC(**param, kwargs_formula={
+        "spin_current_type": "simple",
+        'component': '::z'})
+
+    result = check_run(
+        system,
+        calculators,
+        fout_name="Fe_gpaw_soc_z_component",
+        suffix="symmetry" if use_symmetry else "nosymmetry",
+        use_symmetry=use_symmetry,
+        do_not_compare=True
+    )
+    data_z = result.results['ahc_z'].data
+    data_all = result.results['ahc_all'].data
+    assert np.max(np.abs(data_all[..., 0])) < 1e-06
+    assert np.max(np.abs(data_all[..., 1])) < 1e-06
+    assert np.max(np.abs(data_all[..., 2])) > 1
+    assert data_z.shape + (3,) == data_all.shape
+    assert np.allclose(data_all[..., 2], data_z, atol=1e-7)
+    assert result.results['ahc_all'].data[..., 2] == approx(result.results['ahc_z'].data, abs=1e-7)
+    data_opt_all = result.results['opt_all'].data
+    assert np.max(np.abs(data_opt_all[..., 0, 2])) < 1e-06
+    assert np.max(np.abs(data_opt_all[..., 1, 2])) < 1e-06
+    assert np.max(np.abs(data_opt_all[..., 2, 0])) < 1e-06
+    assert np.max(np.abs(data_opt_all[..., 2, 1])) < 1e-06
+    assert np.max(np.abs(data_opt_all[..., 2, 2])) > 1
+    data_opt_zz = result.results['opt_zz'].data
+    assert data_opt_zz.shape + (3, 3) == data_opt_all.shape
+    assert data_opt_all[..., 2, 2] == approx(data_opt_zz[...], abs=1e-5)
+    data_SHC_all = result.results['SHC_all'].data
+    data_SHC_z = result.results['SHC_::z'].data
+    assert data_SHC_z.shape + (3,) == data_SHC_all.shape
+    assert np.allclose(data_SHC_all[..., 2], data_SHC_z, atol=1e-7)
+    assert result.results['SHC_all'].data[..., 2] == approx(result.results['SHC_::z'].data, abs=1e-7)
+
+
+
 
 
 def test_Fe_gpaw_soc_z_tetra(system_Fe_gpaw_soc_z, check_Fe_gpaw_soc):

@@ -2,6 +2,8 @@ import os
 
 import numpy as np
 from functools import cached_property
+
+from ..formula.formula import get_comp_ndim
 from ..symmetry.point_symmetry import transform_from_dict
 from ..smoother import VoidSmoother
 from .result import Result, VoidResult
@@ -22,6 +24,8 @@ class EnergyResult(Result):
         |  Energy may also be an empty list, then the quantity does not depend on any energy (does it work?)
     data : array(float) or array(complex)
         | the data. The first dimensions should match the sizes of the Energies arrays. The rest should be equal to 3
+    component : tuple 
+        |  The component of the tensor, e.g. (0,1) for xy component of a rank-2 tensor
     smoothers :  a list of :class:`~wannierberri.smoother.Smoother`
         | smoothers, one per each energy variable (usually do not need to be set by the calculator function).
         | but are set automatically for Fermi levels and Omega's , and during the further * and + operations
@@ -51,6 +55,8 @@ class EnergyResult(Result):
             smoothers=None,
             transformTR=None,
             transformInv=None,
+            component=None,
+            symmetrize_as_scalar=False,
             rank=None,
             E_titles=("Efermi", "Omega"),
             comment="undocumented",
@@ -82,6 +88,11 @@ class EnergyResult(Result):
         self.transformTR = transformTR
         self.transformInv = transformInv
         self.comment = comment
+        self.component = component
+        self.symmetrize_as_scalar = symmetrize_as_scalar
+        if self.component is not None:
+            ncomp = get_comp_ndim(self.component)
+            assert ncomp == self.rank, f"component is set to {self.component} but rank={self.rank} != {ncomp}"
 
     @classmethod
     def from_npz(cls, file_npz, void_if_missing=True):
@@ -289,15 +300,36 @@ class EnergyResult(Result):
         return np.array([self._maxval, self._norm, self._normder])
 
     def transform(self, sym):
+        if self.component is not None:
+            if self.symmetrize_as_scalar:
+                assert self.rank == 0, f"symmetrize_as_scalar is True but rank={self.rank} != 0"
+                data_trans = sym.transform_scalar(self.data, transformTR=self.transformTR, transformInv=self.transformInv)
+            else:
+                rank = len(self.component)
+                tmp = np.zeros(self.data.shape[:self.data.ndim - self.rank] + (3,) * rank, dtype=complex)
+                # print(f"transforming component {self.component} of {rank}, {self.rank=} tensor with shape {self.data.shape=} using {sym=}, {tmp.shape=}")
+                tmp[..., *self.component] = self.data.copy()
+                tmp_trans = sym.transform_tensor(tmp, rank, transformTR=self.transformTR, transformInv=self.transformInv)
+                data_trans = tmp_trans[..., *self.component].copy()
+                data_max = np.abs(data_trans).max()
+                tmp_trans[..., *self.component] = 0
+                tmp_trans_max = np.abs(tmp_trans).max()
+                if tmp_trans_max > 1e-6 * data_max:
+                    raise RuntimeError(f"component {self.component} after transformation by {sym} creates non-zero components {tmp_trans_max} > 1e-6*{data_max}, which is not allowed\n{np.where(abs(tmp_trans) > 1e-6 * data_max)}")
+        else:
+            data_trans = sym.transform_tensor(self.data, self.rank,
+                                      transformTR=self.transformTR,
+                                      transformInv=self.transformInv)
+
         return self.__class__(
             Energies=self.Energies,
-            data=sym.transform_tensor(self.data, self.rank,
-                                      transformTR=self.transformTR,
-                                      transformInv=self.transformInv),
+            data=data_trans,
             smoothers=self.smoothers,
             transformTR=self.transformTR,
             transformInv=self.transformInv,
             rank=self.rank,
             E_titles=self.E_titles,
             save_mode=self.save_mode,
+            component=self.component,
+            symmetrize_as_scalar=self.symmetrize_as_scalar,
             comment=self.comment)

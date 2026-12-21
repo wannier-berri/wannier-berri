@@ -117,6 +117,15 @@ class PointSymmetry:
             transformInv(res)
         return res
 
+    def transform_scalar(self, res, transformTR, transformInv):
+        factor = 1
+        if self.TR:
+            factor *= transformTR.factor
+        if self.Inv:
+            factor *= transformInv.factor
+        return res * factor
+
+
     def transform_mag_field(self, res):
         return self.transform_tensor(res, rank=1, transformTR=transform_odd, transformInv=transform_ident)
 
