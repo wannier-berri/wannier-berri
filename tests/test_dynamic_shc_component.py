@@ -63,16 +63,16 @@ def test_shc_component_rejects_symmetry_by_default(system, tmp_path, use_irred_k
     symmetry = dict(use_irred_kpt=use_irred_kpt, symmetrize=symmetrize)
     mixes_xy = any(abs(op.R[0, 1]) > 0.5 for op in system.pointgroup.symmetries)
     # C2z forbids xyx. C4z mixes xyz with -yxz.
-    component = "xyz" if mixes_xy else "xyx"
     full = run_shc(system, tmp_path, dict(full=SHC(**SHC_KWARGS)), **symmetry)["full"].data
     if mixes_xy:
         assert np.max(np.abs(full[..., 0, 1, 2])) > 1e-6
         np.testing.assert_allclose(full[..., 0, 1, 2], -full[..., 1, 0, 2], atol=1e-10)
         with pytest.raises(RuntimeError, match="creates non-zero components"):
-            run_shc(system, tmp_path, dict(selected=SHC(kwargs_formula=dict(component=component), **SHC_KWARGS)), **symmetry)
-
+            run_shc(system, tmp_path, dict(selected=SHC(kwargs_formula=dict(component="xyz"), **SHC_KWARGS)), **symmetry)
     else:
         np.testing.assert_allclose(full[..., 0, 1, 0], 0, atol=1e-10)
+        component = run_shc(system, tmp_path, dict(selected=SHC(kwargs_formula=dict(component="xyx"), **SHC_KWARGS)), **symmetry)["selected"].data
+        np.testing.assert_allclose(component, full[..., 0, 1, 0], atol=1e-10)
 
 
 def test_shc_component_symmetry_override_warns_and_works_for_invariant_component(tmp_path):
