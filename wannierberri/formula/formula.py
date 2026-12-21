@@ -40,6 +40,11 @@ class Formula(abc.ABC):
         else:
             return data[..., *self.component]
 
+    def get_component_ndim(self, default):
+        if self.component is None:
+            return default
+        return get_comp_ndim(self.component)
+
 
 class Formula_ln(Formula):
 

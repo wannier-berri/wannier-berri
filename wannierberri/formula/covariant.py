@@ -3,7 +3,7 @@ import numpy as np
 from .basic import FormulaSymmetric, tildeFab, tildeFab_d
 from .elementary import Dcov, DerDcov, Der2Dcov, InvMass, DerWln, Eavln, DEinv_ln
 from ..utility import alpha_A, beta_A, cached_einsum, delta_f, hermitize
-from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln, FormulaProduct, FormulaSum, DeltaProduct, _parse_component, get_comp_ndim
+from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln, FormulaProduct, FormulaSum, DeltaProduct, _parse_component
 from ..symmetry.point_symmetry import transform_ident, transform_odd
 
 
@@ -181,7 +181,7 @@ class Omega(Formula_ln):
             self.A = data_K.covariant('AA')
             self.O = data_K.covariant(self.key_OO)
 
-        self.ndim = 1 if self.component is None else 0
+        self.ndim = self.get_component_ndim(1)
         self.transformTR = transform_odd
         self.transformInv = transform_ident
 
@@ -806,7 +806,7 @@ class SpinOmega(Formula_ln):
         self.D = data_K.Dcov
         self.J = SpinVelocity(data_K, spin_current_type, external_terms=self.external_terms)
         self.dEinv = DEinv_ln(data_K)
-        self.ndim = 3 if self.component is None else get_comp_ndim(self.component)
+        self.ndim = self.get_component_ndim(3)
         self.transformTR = transform_ident
         self.transformInv = transform_ident
 
