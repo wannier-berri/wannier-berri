@@ -3,7 +3,6 @@ from .formula import Formula
 from ..symmetry.point_symmetry import transform_ident, transform_trans, transform_odd, transform_odd_trans_021
 from ..formula.covariant import SpinVelocity
 from ..utility import cached_einsum
-from operator import index
 
 
 class Formula_dyn_ident(Formula):
@@ -23,13 +22,15 @@ class Formula_OptCond(Formula):
     def __init__(self, data_K, **parameters):
         super().__init__(data_K, **parameters)
         A = data_K.get_A_H(external_terms=self.external_terms)
-        self.AA = 1j * A[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :]
-        self.ndim = 2
+        self.AA = self.get_component(1j * A[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :])
+        self.ndim = self.get_component_ndim(2)
         self.transformTR = transform_trans
         self.transformInv = transform_ident
 
     def trace_ln(self, ik, inn1, inn2):
         return self.AA[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
+
+
 
 
 class Formula_OptCond_dH(Formula):
@@ -83,34 +84,9 @@ class Formula_OptCondPert(Formula_OptCond):
         return self.AA[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
 
 
-_SHC_AXIS_MAP = {"x": 0, "y": 1, "z": 2}
-
-
-def _parse_shc_component(component):
-    message = (
-        "component must be a 3-character string of 'x', 'y', 'z' or "
-        f"three 0-based integer indices in {{0, 1, 2}}; got {component!r}"
-    )
-    if isinstance(component, str):
-        lower = component.lower()
-        if len(lower) == 3 and all(ch in _SHC_AXIS_MAP for ch in lower):
-            return tuple(_SHC_AXIS_MAP[ch] for ch in lower)
-        raise ValueError(message)
-    try:
-        items = tuple(component)
-        if any(isinstance(i, (bool, np.bool_)) for i in items):
-            raise TypeError(message)
-        indices = tuple(index(i) for i in items)
-    except TypeError as exc:
-        raise ValueError(message) from exc
-    if len(indices) != 3 or any(i not in (0, 1, 2) for i in indices):
-        raise ValueError(message)
-    return indices
-
-
 class Formula_SHC(Formula):
 
-    def __init__(self, data_K, SHC_type='ryoo', component=None, shc_abc=None, **parameters):
+    def __init__(self, data_K, SHC_type='ryoo', shc_abc=None, **parameters):
         if shc_abc is not None:
             raise ValueError(
                 "shc_abc has been removed because it used 1-based indexing; "
@@ -122,10 +98,9 @@ class Formula_SHC(Formula):
         B = -1j * data_K.get_A_H(external_terms=self.external_terms)
         self.imAB = np.imag(A[:, :, :, :, None, :] * B.swapaxes(1, 2)[:, :, :, None, :, None])
         self.ndim = 3
-        if component is not None:
-            a, b, c = _parse_shc_component(component)
-            self.imAB = self.imAB[:, :, :, a, b, c]
-            self.ndim = 0
+
+        self.imAB = self.get_component(self.imAB)
+        self.ndim = self.get_component_ndim(3)
         self.transformTR = transform_ident
         self.transformInv = transform_ident
 

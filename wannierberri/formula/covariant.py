@@ -3,7 +3,7 @@ import numpy as np
 from .basic import FormulaSymmetric, tildeFab, tildeFab_d
 from .elementary import Dcov, DerDcov, Der2Dcov, InvMass, DerWln, Eavln, DEinv_ln
 from ..utility import alpha_A, beta_A, cached_einsum, delta_f, hermitize
-from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln, FormulaProduct, FormulaSum, DeltaProduct, _parse_component
+from .formula import Formula_ln, Matrix_ln, Matrix_GenDer_ln, FormulaProduct, FormulaSum, DeltaProduct, parse_component
 from ..symmetry.point_symmetry import transform_ident, transform_odd
 
 
@@ -372,7 +372,7 @@ class ProjectOnWF(Matrix_ln):
 class DerSpin(Matrix_GenDer_ln):
 
     def __init__(self, data_K, component=None):
-        self.component = _parse_component(component)
+        self.component = parse_component(component)
         s = data_K.covariant('SS', gender=1)
         self.__dict__.update(s.__dict__)
 

@@ -112,9 +112,9 @@ class PointSymmetry:
                 res.transpose(tuple(range(i)) + tuple(range(i + 1, dim)) +
                               (i,))).transpose(tuple(range(i)) + (dim - 1,) + tuple(range(i, dim - 1)))
         if self.TR:
-            transformTR(res)
+            transformTR(res, rank=rank)
         if self.Inv:
-            transformInv(res)
+            transformInv(res, rank=rank)
         return res
 
     def transform_scalar(self, res, transformTR, transformInv):
@@ -483,16 +483,18 @@ class Transform:
         return {k: self.__getattribute__(k) for k in ["conj", "factor", "transpose_axes", "swap_axes"]}
 
     def __str__(self):
-        return f"Transform(factor={self.factor}, conj={self.conj}, transpose_axes={self.transpose_axes}"
+        return f"Transform(factor={self.factor}, conj={self.conj}, transpose_axes={self.transpose_axes}, swap_axes={self.swap_axes})"
 
-    def __call__(self, res):
+    def __call__(self, res, rank):
         " Does in-place transform - this is important!"
+        if rank is None:
+            rank = res.ndim
+        dim0 = res.ndim - rank
         if self.transpose_axes is not None:
-            dim0 = res.ndim - len(self.transpose_axes)
             trans = tuple(i for i in range(dim0)) + tuple(dim0 + a for a in self.transpose_axes)
             res[:] = res.transpose(trans)
         elif self.swap_axes is not None:
-            res[:] = res.swapaxes(*self.swap_axes)
+            res[:] = res.swapaxes(dim0 + self.swap_axes[0], dim0 + self.swap_axes[1])
         if self.conj:
             res[:] = res[:].conj()
         res[:] *= self.factor
@@ -501,7 +503,7 @@ class Transform:
     def __eq__(self, other):
         if not isinstance(other, Transform):
             return False
-        for key in "factor", "conj", "transpose_axes":
+        for key in "factor", "conj", "transpose_axes", "swap_axes":
             if getattr(self, key) != getattr(other, key):
                 return False
         return True
@@ -530,8 +532,8 @@ transform_odd = Transform(factor=-1)
 transform_odd_conj = Transform(factor=-1, conj=True)
 transform_odd_trans_021 = Transform(factor=-1, transpose_axes=(0, 2, 1))
 transform_odd_trans_102 = Transform(factor=-1, transpose_axes=(1, 0, 2))
-transform_trans = Transform(transpose_axes=(1, 0))
-transform_trans_odd = Transform(transpose_axes=(1, 0), factor=-1)
+transform_trans = Transform(swap_axes=(0, 1))
+transform_trans_odd = Transform(swap_axes=(0, 1), factor=-1)
 
 
 

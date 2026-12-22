@@ -8,10 +8,12 @@ from ..cached_einsum import cached_einsum
 from ..grid.simplex import omega_intervals
 from ..result import EnergyResult
 from .calculator import Calculator, MultitermCalculator
-
+from ..formula.formula import parse_component
 from copy import copy
 from scipy.constants import elementary_charge, hbar, electron_mass, physical_constants, angstrom
 from .. import factors as factors
+from ..symmetry.point_symmetry import transform_ident, transform_trans
+
 
 bohr_magneton = elementary_charge * hbar / (2 * electron_mass)
 bohr = physical_constants['Bohr radius'][0] / angstrom
@@ -356,19 +358,6 @@ class JDOS(DynamicCalculator):
 #    Optical Conductivity      #
 ################################
 
-class Formula_OptCond(Formula):
-
-    def __init__(self, data_K, **parameters):
-        super().__init__(data_K, **parameters)
-        A = data_K.get_A_H(external_terms=self.external_terms)
-        self.AA = self.get_component(1j * A[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :])
-        self.ndim = self.get_component_ndim(2)
-        self.transformTR = transform_trans
-        self.transformInv = transform_ident
-
-    def trace_ln(self, ik, inn1, inn2):
-        return self.AA[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
-
 
 class OpticalConductivity(DynamicCalculator):
 
@@ -398,7 +387,28 @@ class OpticalConductivity(DynamicCalculator):
         return (E2 - E1) * cfac
 
 
-class PertOpticalConductivity_fsea_A(OpticalConductivity):
+class _PertOpticalConductivity(OpticalConductivity):
+
+    def __init__(self,
+                 component_pert=None,
+                 transformTR=None,
+                 transformInv=None,
+                 **kwargs):
+        super().__init__(**kwargs)
+        self.transformTR = transform_trans if transformTR is None else transformTR
+        self.transformInv = transform_ident if transformInv is None else transformInv
+        self.component_pert = parse_component(component_pert)
+
+    def __call__(self, data_K):
+        res = super().__call__(data_K)
+        if self.component_pert is not None:
+            res.component = (slice(None), slice(None), *self.component_pert)
+        res.transformTR = self.transformTR
+        res.transformInv = self.transformInv
+        return res
+
+
+class PertOpticalConductivity_fsea_A(_PertOpticalConductivity):
     ""
 
     def __init__(self, **kwargs):
@@ -407,7 +417,8 @@ class PertOpticalConductivity_fsea_A(OpticalConductivity):
         self.Formula = Formula_OptCondPert
 
 
-class PertOpticalConductivity_fsea_E(OpticalConductivity):
+
+class PertOpticalConductivity_fsea_E(_PertOpticalConductivity):
     ""
 
     use_tetra_delta_12 = False
@@ -427,7 +438,8 @@ class PertOpticalConductivity_fsea_E(OpticalConductivity):
         return -cfac * (1 - cfac * (E2 - E1))
 
 
-class PertOpticalConductivity_fsurf1(OpticalConductivity):
+
+class PertOpticalConductivity_fsurf1(_PertOpticalConductivity):
 
     use_tetra_delta_12 = False
     use_tetra_reactive_12 = False
@@ -437,6 +449,7 @@ class PertOpticalConductivity_fsurf1(OpticalConductivity):
         from ..formula.dynamic import Formula_OptCond_dHleft
         super().__init__(**kwargs)
         self.Formula = Formula_OptCond_dHleft
+        self.constant_factor = factors.factor_opt
 
     def factor_Efermi(self, E1, E2):
         # df/dE at E1, written so that it does not overflow far from the Fermi level
@@ -458,19 +471,30 @@ class PertOpticalConductivity_fsurf2(PertOpticalConductivity_fsurf1):
 class PertOpticalConductivity_fsurf(MultitermCalculator):
     ""
 
-    def __init__(self, **kwargs):
+    def __init__(self,
+                 component_pert=None,
+                 transformTR=None,
+                 transformInv=None,
+                 **kwargs):
         super().__init__(**kwargs)
-        self.terms = [PertOpticalConductivity_fsurf1(**kwargs), PertOpticalConductivity_fsurf2(**kwargs)]
+        kwargs1 = dict(component_pert=component_pert, transformTR=transformTR, transformInv=transformInv, **kwargs)
+        self.terms = [PertOpticalConductivity_fsurf1(**kwargs1),
+                      PertOpticalConductivity_fsurf2(**kwargs1)]
 
 
 class PertOpticalConductivity(MultitermCalculator):
     """Perturbed optical conductivity, with the perturbation in the Fermi sea (A and E terms) and at the Fermi surface (fsurf term)."""
 
-    def __init__(self, **kwargs):
+    def __init__(self,
+                 component_pert=None,
+                 transformTR=None,
+                 transformInv=None,
+                 **kwargs):
         super().__init__(**kwargs)
-        self.terms = [PertOpticalConductivity_fsea_A(**kwargs),
-                      PertOpticalConductivity_fsea_E(**kwargs),
-                      PertOpticalConductivity_fsurf(**kwargs)]
+        kwargs1 = dict(component_pert=component_pert, transformTR=transformTR, transformInv=transformInv, **kwargs)
+        self.terms = [PertOpticalConductivity_fsea_A(**kwargs1),
+                      PertOpticalConductivity_fsea_E(**kwargs1),
+                      PertOpticalConductivity_fsurf(**kwargs1)]
 
 ###############################
 #          SHC                #
@@ -498,7 +522,7 @@ class SHC(DynamicCalculator):
 
     def __init__(self, SHC_type="ryoo",
                  shc_abc=None, **kwargs):
-        from ..formula.dynamic import Formula_SHC, _parse_shc_component
+        from ..formula.dynamic import Formula_SHC
         if shc_abc is not None:
             raise ValueError(
                 "shc_abc has been removed because it used 1-based indexing; "

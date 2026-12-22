@@ -3,7 +3,7 @@ import os
 import numpy as np
 from functools import cached_property
 
-from ..formula.formula import get_comp_ndim
+from ..formula.formula import parse_component, get_comp_ndim, unparse_component
 from ..symmetry.point_symmetry import transform_from_dict
 from ..smoother import VoidSmoother
 from .result import Result, VoidResult
@@ -113,6 +113,10 @@ class EnergyResult(Result):
             save_mode = res['save_mode']
         except KeyError:
             save_mode = "bin+txt"
+        try:
+            component = parse_component(res['component'])
+        except KeyError:
+            component = None
 
         return cls(
             Energies=energ,
@@ -123,6 +127,7 @@ class EnergyResult(Result):
             rank=res['rank'],
             E_titles=list(res['E_titles']),
             save_mode=save_mode,
+            component=component,
             comment=comment)
 
 
@@ -158,6 +163,7 @@ class EnergyResult(Result):
             smoothers=self.smoothers,
             transformTR=self.transformTR,
             transformInv=self.transformInv,
+            component=self.component,
             rank=self.rank,
             save_mode=self.save_mode,
             E_titles=self.E_titles)
@@ -171,6 +177,7 @@ class EnergyResult(Result):
                 transformTR=self.transformTR,
                 transformInv=self.transformInv,
                 rank=self.rank,
+                component=self.component,
                 E_titles=self.E_titles,
                 save_mode=self.save_mode,
                 comment=self.comment)
@@ -190,6 +197,8 @@ class EnergyResult(Result):
                 msg += f"Inv transformations do not match: {self.transformInv} and {other.transformInv}; "
         elif self.rank != other.rank:
             msg += f"Ranks do not match: {self.rank} and {other.rank}"
+        if self.component != other.component:
+            msg += f"Components do not match: {self.component} and {other.component}; "
         for i in range(self.N_energies):
             if np.linalg.norm(self.Energies[i] - other.Energies[i]) > 1e-8:
                 msg += f"Energy levels do not match: {self.Energies[i]} and {other.Energies[i]}; "
@@ -221,6 +230,7 @@ class EnergyResult(Result):
             smoothers=self.smoothers,
             transformTR=self.transformTR,
             transformInv=self.transformInv,
+            component=self.component,
             rank=self.rank,
             E_titles=self.E_titles,
             save_mode=self.save_mode.union(other.save_mode),
@@ -270,6 +280,7 @@ class EnergyResult(Result):
             transformTR=self.transformTR.as_dict(),
             transformInv=self.transformInv.as_dict(),
             comment=self.comment,
+            component=unparse_component(self.component),
             **energ)
 
     def savedata(self, name, prefix, suffix, i_iter):
