@@ -114,7 +114,7 @@ class EnergyResult(Result):
         except KeyError:
             save_mode = "bin+txt"
         try:
-            component = parse_component(res['component'])
+            component = parse_component(res['component'].item())
         except KeyError:
             component = None
 

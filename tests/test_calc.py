@@ -1,5 +1,7 @@
 from copy import deepcopy
 
+from wannierberri.symmetry.point_symmetry import Transform
+
 from .test_formula import datak_Fe_Gamma as datak_Fe_
 import wannierberri as wberri
 from wannierberri.calculators import static
@@ -65,6 +67,8 @@ def check_calculator(compare_any_result):
             result_ref.transformTR = transformTR
         if transformInv is not None:
             result_ref.transformInv = transformInv
+        if result_ref.transformTR == Transform(factor=1, conj=False, transpose_axes=(1, 0), swap_axes=None):
+            result_ref.transformTR = Transform(factor=1, conj=False, transpose_axes=None, swap_axes=(0, 1))
 
         maxval = result_ref._maxval_raw
         if precision is None:
