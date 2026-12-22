@@ -1,5 +1,8 @@
 
-import numba
+try:
+    import numba
+except ImportError:
+    numba = None
 import datetime
 from collections.abc import Iterable
 import os
@@ -16,6 +19,10 @@ NUMBA_CACHE = True   # flip to False in one place
 
 
 def njit(*args, **kwargs):
+    if numba is None:
+        if len(args) == 1 and callable(args[0]) and not kwargs:
+            return args[0]
+        return lambda func: func
     kwargs.setdefault("cache", NUMBA_CACHE)
     if len(args) == 1 and callable(args[0]):  # bare @njit
         return numba.njit(**kwargs)(args[0])
