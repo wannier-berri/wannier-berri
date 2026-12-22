@@ -19,7 +19,7 @@ def get_transform_Inv(name, der=0):
     raises for unknown quantities"""
     if name in ['Ham', 'CC', 'FF', 'OO', 'GG', 'SS', 'rotAA', 'rotAAab', 'CCab_antisym']:  # even before derivative
         p = 0
-    elif name in ['D', 'AA', 'BB', 'CCab']:
+    elif name in ['D', 'AA', 'BB', 'CCab', 'pertHam']:
         return None
     else:
         raise ValueError(f"parity under inversion unknown for {name}")
@@ -37,7 +37,7 @@ def get_transform_TR(name, der=0):
         p = 0
     elif name in ['CC', 'FF', 'OO', 'GG', 'SS', 'rotAA', 'rotAAab', 'CCab_antisym']:  # odd before derivative
         p = 1
-    elif name in ['D', 'AA', 'BB', 'CCab']:
+    elif name in ['D', 'AA', 'BB', 'CCab', 'pertHam']:
         return None
     else:
         raise ValueError(f"parity under TR unknown for {name}")
@@ -378,6 +378,30 @@ class Data_K(System, abc.ABC):
         if external_terms:
             A_H += self.Xbar('AA')
         return A_H
+
+    def get_pert_A_H(self, external_terms=True, key='pertHam'):
+        """
+        Note - it may behave poorly near degeneracies.
+        TODO: carefully consider the degenerate case
+        """
+        S = self.Xbar(key, 0)
+        Sc = self.Xbar(key, 1)
+        V = self.Xbar("Ham", 1)
+        dEi = self.dEig_inv
+        T = -S * dEi
+        dV = (Sc +
+              cached_einsum("knla,klm->knma", V, T, optimize=True) -
+              cached_einsum("knl,klma->knma", T, V, optimize=True))
+        Sd = cached_einsum("knn->kn", S)
+        dS = Sd[:, None, :] - Sd[:, :, None]  # S_mm - S_nn
+        dA = -1j * dEi[:, :, :, None] * dV - 1j * (dEi**2 * dS)[:, :, :, None] * V
+        if external_terms:
+            Xbar = self.Xbar("AA")
+            dA += (cached_einsum("knla,klm->knma", Xbar, T, optimize=True) -
+                   cached_einsum("knl,klma->knma", T, Xbar, optimize=True))
+            if "pertAA" in self.system._XX_R:
+                dA += self.Xbar("pertAA")
+        return dA
 
     def E_K_corners_parallel_test(self):
         """returns the energies in the corners of the parallelepiped around each k-point of the FFT grid"""

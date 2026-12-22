@@ -39,7 +39,7 @@ class Formula(abc.ABC):
         self.transformInv = transformInv
         self.project_WF = project_on_WF
         self.project_atoms = project_on_atoms
-        self.component = _parse_component(component)
+        self.component = parse_component(component)
         self.symmetrize_as_scalar = symmetrize_as_scalar
         if self.symmetrize_as_scalar:
             if self.get_component_ndim(self.ndim) != 0:
@@ -142,7 +142,7 @@ class Matrix_GenDer_ln(Formula_ln):
             self.transformTR = transformTR
         if transformInv is not None:
             self.transformInv = transformInv
-        self.component = _parse_component(component)
+        self.component = parse_component(component)
 
     def nn(self, ik, inn, out):
         summ = self.dA.nn(ik, inn, out)
@@ -268,7 +268,7 @@ class DeltaProduct(Formula_ln):
 
 
 
-_SHC_AXIS_MAP = {"x": 0, "y": 1, "z": 2, ":": slice(None)}
+_AXIS_MAP = {"x": 0, "y": 1, "z": 2, ":": slice(None)}
 
 
 def get_comp_ndim(slice_tuple):
@@ -285,8 +285,22 @@ def get_comp_ndim(slice_tuple):
     return ndim
 
 
+def unparse_component(component):
+    if component is None:
+        return None
+    res = ""
+    for i in component:
+        if isinstance(i, int):
+            res += "xyz"[i]
+        elif isinstance(i, slice):
+            res += ":"
+        else:
+            raise ValueError(f"component must be a tuple of int or slice; got {component!r}")
+    return res
+
+
 @lru_cache(maxsize=None)
-def _parse_component(component):
+def parse_component(component):
     if component is None:
         return None
     message = (
@@ -295,7 +309,7 @@ def _parse_component(component):
     )
     if isinstance(component, str):
         try:
-            return tuple(_SHC_AXIS_MAP[ch] for ch in component.lower())
+            return tuple(_AXIS_MAP[ch] for ch in component.lower())
         except KeyError:
             raise ValueError(message)
     if not isinstance(component, Iterable):

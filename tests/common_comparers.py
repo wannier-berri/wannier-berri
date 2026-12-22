@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from pytest import approx
 from wannierberri.result import EnergyResult
+from wannierberri.symmetry.point_symmetry import Transform
 
 from .common import REF_DIR, ROOT_DIR, REF_DIR_INTEGRATE, OUTPUT_DIR_RUN
 
@@ -191,6 +192,8 @@ def compare_any_result():
                     precision = max(maxval / 1E12, 1E-11)
                 elif precision < 0:
                     precision = max(maxval * abs(precision), 1E-11)
+            if result_ref.transformTR == Transform(factor=1, conj=False, transpose_axes=(1, 0), swap_axes=None):
+                result_ref.transformTR = Transform(factor=1, conj=False, transpose_axes=None, swap_axes=(0, 1))
             err = (result - result_ref)._maxval_raw
             assert err < precision, error_message(
                 fout_name, suffix, i_iter, err, path_filename, path_filename_ref, precision)

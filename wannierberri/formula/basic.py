@@ -1,7 +1,7 @@
 import numpy as np
 from ..utility import alpha_A, beta_A, hermitize1032
 from ..cached_einsum import cached_einsum
-from .formula import Formula_ln, _parse_component
+from .formula import Formula_ln, parse_component
 from ..symmetry.point_symmetry import transform_ident, transform_odd
 from .elementary import Eavln, DerDcov
 
@@ -245,7 +245,7 @@ class FormulaAntiSymmetric(Formula_ln):
     def __init__(self, full, data_K, component=None, **parameters):
         self.full = full(data_K, **parameters)
         self.ndim = self.full.ndim - 1
-        self.component = _parse_component(component)
+        self.component = parse_component(component)
 
     def nn(self, ik, inn, out):
         fab = self.full.nn(ik, inn, out)
@@ -262,7 +262,7 @@ class FormulaSymmetric(Formula_ln):
         self.full = full(data_K, **parameters)
         self.ndim = self.full.ndim
         self.axes = axes
-        self.component = _parse_component(component)
+        self.component = parse_component(component)
 
     def nn(self, ik, inn, out):
         fab = self.full.nn(ik, inn, out)

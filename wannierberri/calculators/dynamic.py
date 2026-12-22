@@ -2,17 +2,18 @@ import numpy as np
 import abc
 import functools
 import warnings
+
 from ..utility import Gaussian, Lorentzian, FermiDirac
 from ..cached_einsum import cached_einsum
 from ..grid.simplex import omega_intervals
 from ..result import EnergyResult
-from .calculator import Calculator
-from ..formula.covariant import SpinVelocity
-from ..formula import Formula
+from .calculator import Calculator, MultitermCalculator
+from ..formula.formula import parse_component
 from copy import copy
-from ..symmetry.point_symmetry import transform_ident, transform_trans, transform_odd, transform_odd_trans_021
 from scipy.constants import elementary_charge, hbar, electron_mass, physical_constants, angstrom
 from .. import factors as factors
+from ..symmetry.point_symmetry import transform_ident, transform_trans
+
 
 bohr_magneton = elementary_charge * hbar / (2 * electron_mass)
 bohr = physical_constants['Bohr radius'][0] / angstrom
@@ -322,16 +323,6 @@ class DynamicCalculator(Calculator, abc.ABC):
 ###############################
 #              JDOS           #
 ###############################
-class Formula_dyn_ident(Formula):
-
-    def __init__(self, data_K):
-        super().__init__(data_K)
-        self.transformTR = transform_ident
-        self.transformInv = transform_ident
-        self.ndim = 0
-
-    def trace_ln(self, ik, inn1, inn2):
-        return len(inn1) * len(inn2)
 
 
 class JDOS(DynamicCalculator):
@@ -341,6 +332,7 @@ class JDOS(DynamicCalculator):
     """
 
     def __init__(self, **kwargs):
+        from ..formula.dynamic import Formula_dyn_ident
         super().__init__(**kwargs)
         self.sigma = self.smr_fixed_width
         self.Formula = Formula_dyn_ident
@@ -366,19 +358,6 @@ class JDOS(DynamicCalculator):
 #    Optical Conductivity      #
 ################################
 
-class Formula_OptCond(Formula):
-
-    def __init__(self, data_K, **parameters):
-        super().__init__(data_K, **parameters)
-        A = data_K.get_A_H(external_terms=self.external_terms)
-        self.AA = self.get_component(1j * A[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :])
-        self.ndim = self.get_component_ndim(2)
-        self.transformTR = transform_trans
-        self.transformInv = transform_ident
-
-    def trace_ln(self, ik, inn1, inn2):
-        return self.AA[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
-
 
 class OpticalConductivity(DynamicCalculator):
 
@@ -387,6 +366,7 @@ class OpticalConductivity(DynamicCalculator):
     use_tetra_occupation = True  # the occupations are needed for the principal-value part, too
 
     def __init__(self, **kwargs):
+        from ..formula.dynamic import Formula_OptCond
         super().__init__(**kwargs)
         self.Formula = Formula_OptCond
         self.constant_factor = factors.factor_opt
@@ -407,35 +387,119 @@ class OpticalConductivity(DynamicCalculator):
         return (E2 - E1) * cfac
 
 
+class _PertOpticalConductivity(OpticalConductivity):
+
+    def __init__(self,
+                 component_pert=None,
+                 transformTR=None,
+                 transformInv=None,
+                 **kwargs):
+        super().__init__(**kwargs)
+        self.transformTR = transform_trans if transformTR is None else transformTR
+        self.transformInv = transform_ident if transformInv is None else transformInv
+        self.component_pert = parse_component(component_pert)
+
+    def __call__(self, data_K):
+        res = super().__call__(data_K)
+        if self.component_pert is not None:
+            res.component = (slice(None), slice(None), *self.component_pert)
+        res.transformTR = self.transformTR
+        res.transformInv = self.transformInv
+        return res
+
+
+class PertOpticalConductivity_fsea_A(_PertOpticalConductivity):
+    ""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        from ..formula.dynamic import Formula_OptCondPert
+        self.Formula = Formula_OptCondPert
+
+
+
+class PertOpticalConductivity_fsea_E(_PertOpticalConductivity):
+    ""
+
+    use_tetra_delta_12 = False
+    use_tetra_reactive_12 = False
+    use_tetra_occupation = False  # the occupations are needed for the principal-value part, too
+
+
+    def __init__(self, **kwargs):
+        from ..formula.dynamic import Formula_OptCond_dH
+        super().__init__(**kwargs)
+        self.Formula = Formula_OptCond_dH
+        self.constant_factor = factors.factor_opt
+
+    def factor_omega(self, E1, E2):
+        delta_arg_12 = E2 - E1 - self.omega  # argument of delta function [iw, n, m]
+        cfac = 1. / (delta_arg_12 - 1j * self.smr_fixed_width)
+        return -cfac * (1 - cfac * (E2 - E1))
+
+
+
+class PertOpticalConductivity_fsurf1(_PertOpticalConductivity):
+
+    use_tetra_delta_12 = False
+    use_tetra_reactive_12 = False
+    use_tetra_occupation = False  # the occupations are needed for the principal-value part, too
+
+    def __init__(self, **kwargs):
+        from ..formula.dynamic import Formula_OptCond_dHleft
+        super().__init__(**kwargs)
+        self.Formula = Formula_OptCond_dHleft
+        self.constant_factor = factors.factor_opt
+
+    def factor_Efermi(self, E1, E2):
+        # df/dE at E1, written so that it does not overflow far from the Fermi level
+        f = self.FermiDirac(E1)
+        return f * (1 - f) / self.kBT
+
+
+class PertOpticalConductivity_fsurf2(PertOpticalConductivity_fsurf1):
+
+    def __init__(self, **kwargs):
+        from ..formula.dynamic import Formula_OptCond_dHright
+        super().__init__(**kwargs)
+        self.Formula = Formula_OptCond_dHright
+
+    def factor_Efermi(self, E1, E2):
+        return -super().factor_Efermi(E2, E1)  # the derivative at E2, with a minus sign
+
+
+class PertOpticalConductivity_fsurf(MultitermCalculator):
+    ""
+
+    def __init__(self,
+                 component_pert=None,
+                 transformTR=None,
+                 transformInv=None,
+                 **kwargs):
+        super().__init__(**kwargs)
+        kwargs1 = dict(component_pert=component_pert, transformTR=transformTR, transformInv=transformInv, **kwargs)
+        self.terms = [PertOpticalConductivity_fsurf1(**kwargs1),
+                      PertOpticalConductivity_fsurf2(**kwargs1)]
+
+
+class PertOpticalConductivity(MultitermCalculator):
+    """Perturbed optical conductivity, with the perturbation in the Fermi sea (A and E terms) and at the Fermi surface (fsurf term)."""
+
+    def __init__(self,
+                 component_pert=None,
+                 transformTR=None,
+                 transformInv=None,
+                 **kwargs):
+        super().__init__(**kwargs)
+        kwargs1 = dict(component_pert=component_pert, transformTR=transformTR, transformInv=transformInv, **kwargs)
+        self.terms = [PertOpticalConductivity_fsea_A(**kwargs1),
+                      PertOpticalConductivity_fsea_E(**kwargs1),
+                      PertOpticalConductivity_fsurf(**kwargs1)]
+
 ###############################
 #          SHC                #
 ###############################
 
-
-
-class Formula_SHC(Formula):
-
-    def __init__(self, data_K, SHC_type='ryoo', shc_abc=None, **parameters):
-        if shc_abc is not None:
-            raise ValueError(
-                "shc_abc has been removed because it used 1-based indexing; "
-                "use 0-based component=... (e.g. 'xyz' or (0, 1, 2)) instead; "
-                f"got shc_abc={shc_abc!r}"
-            )
-        super().__init__(data_K, **parameters)
-        A = SpinVelocity(data_K, SHC_type, external_terms=self.external_terms).matrix
-        B = -1j * data_K.get_A_H(external_terms=self.external_terms)
-        self.imAB = np.imag(A[:, :, :, :, None, :] * B.swapaxes(1, 2)[:, :, :, None, :, None])
-        self.ndim = 3
-        if self.component is not None:
-            assert len(self.component) == 3, "component must be a 3-tuple of integers in {0, 1, 2}"
-            self.imAB = self.imAB[:, :, :, *self.component]
-            self.ndim = 0
-        self.transformTR = transform_ident
-        self.transformInv = transform_ident
-
-    def trace_ln(self, ik, inn1, inn2):
-        return self.imAB[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
 
 
 class SHC(DynamicCalculator):
@@ -458,6 +522,7 @@ class SHC(DynamicCalculator):
 
     def __init__(self, SHC_type="ryoo",
                  shc_abc=None, **kwargs):
+        from ..formula.dynamic import Formula_SHC
         if shc_abc is not None:
             raise ValueError(
                 "shc_abc has been removed because it used 1-based indexing; "
@@ -488,69 +553,6 @@ class SHC(DynamicCalculator):
 #  Shift current
 # ===============
 
-class ShiftCurrentFormula(Formula):
-
-    def __init__(self, data_K, sc_eta, **parameters):
-        super().__init__(data_K, **parameters)
-        D_H = data_K.D_H
-        V_H = data_K.Xbar('Ham', 1)
-        del2E_H = data_K.Xbar('Ham', 2)
-        dEig_inv = data_K.dEig_inv.swapaxes(2, 1)
-
-        # define D using broadening parameter
-        E_K = data_K.E_K
-        dEig = E_K[:, :, None] - E_K[:, None, :]
-        dEig_inv_Pval = dEig / (dEig ** 2 + sc_eta ** 2)
-        D_H_Pval = -V_H * dEig_inv_Pval[:, :, :, None]
-
-        # commutators
-        # ** the spatial index of D_H_Pval corresponds to generalized derivative direction
-        # ** --> stored in the fourth column of output variables
-        sum_HD = (cached_einsum('knlc,klma->knmca', V_H, D_H_Pval) -
-                  cached_einsum('knnc,knma->knmca', V_H, D_H_Pval) -
-                  cached_einsum('knla,klmc->knmca', D_H_Pval, V_H) +
-                  cached_einsum('knma,kmmc->knmca', D_H_Pval, V_H))
-
-        # ** this one is invariant under a<-->c
-        DV_bit = (cached_einsum('knmc,knna->knmca', D_H, V_H) -
-                  cached_einsum('knmc,kmma->knmca', D_H, V_H) +
-                  cached_einsum('knma,knnc->knmca', D_H, V_H) -
-                  cached_einsum('knma,kmmc->knmca', D_H, V_H))
-
-        # generalized derivative
-        A_gen_der = (+ 1j * (del2E_H + sum_HD + DV_bit) * dEig_inv[:, :, :, np.newaxis, np.newaxis])
-        if self.external_terms:
-            # ** the spatial index of A_Hbar with diagonal terms corresponds to generalized derivative direction
-            # ** --> stored in the fourth column of output variables
-            A_Hbar = data_K.Xbar('AA')
-            A_Hbar_der = data_K.Xbar('AA', 1)
-            sum_AD = (cached_einsum('knlc,klma->knmca', A_Hbar, D_H_Pval) -
-                      cached_einsum('knnc,knma->knmca', A_Hbar, D_H_Pval) -
-                      cached_einsum('knla,klmc->knmca', D_H_Pval, A_Hbar) +
-                      cached_einsum('knma,kmmc->knmca', D_H_Pval, A_Hbar))
-            AD_bit = (cached_einsum('knnc,knma->knmac', A_Hbar, D_H) -
-                      cached_einsum('kmmc,knma->knmac', A_Hbar, D_H) +
-                      cached_einsum('knna,knmc->knmac', A_Hbar, D_H) -
-                      cached_einsum('kmma,knmc->knmac', A_Hbar, D_H))
-            AA_bit = (cached_einsum('knnb,knma->knmab', A_Hbar, A_Hbar) -
-                      cached_einsum('kmmb,knma->knmab', A_Hbar, A_Hbar))
-
-            A_gen_der += A_Hbar_der + AD_bit - 1j * AA_bit + sum_AD
-
-        # generalized derivative is fourth index of A, we put it into third index of Imn
-        A_H = data_K.get_A_H(external_terms=self.external_terms)
-        # here we take the -real part to eliminate the 1j factor in the final factor
-        Imn = - cached_einsum('knmca,kmnb->knmabc', A_gen_der, A_H).imag
-        Imn += Imn.swapaxes(4, 5)  # symmetrize b and c
-
-        self.Imn = Imn
-        self.ndim = 3
-        self.transformTR = transform_ident
-        self.transformInv = transform_odd
-
-    def trace_ln(self, ik, inn1, inn2):
-        return self.get_component(self.Imn[ik, inn1].sum(axis=0)[inn2].sum(axis=0))
-
 
 class ShiftCurrent(DynamicCalculator):
 
@@ -560,6 +562,7 @@ class ShiftCurrent(DynamicCalculator):
     def __init__(self, sc_eta, **kwargs):
         super().__init__(dtype=float, **kwargs)
         self.kwargs_formula.update(dict(sc_eta=sc_eta))
+        from ..formula.dynamic import ShiftCurrentFormula
         self.Formula = ShiftCurrentFormula
         self.constant_factor = factors.factor_shift_current
 
@@ -576,37 +579,14 @@ class ShiftCurrent(DynamicCalculator):
 # ===================
 
 
-class InjectionCurrentFormula(Formula):
-    """
-    Eq. (10) of Lihm and Park, PRB 105, 045201 (2022)
-    Use v_mn = i * r_mn * (e_m - e_n) / hbar to replace v with r.
-    """
-
-    def __init__(self, data_K, **parameters):
-        super().__init__(data_K, **parameters)
-        A_H = data_K.get_A_H(external_terms=self.external_terms)
-        Vn = data_K.delE_K
-        # compute delta_V[k, m, n, a] = V_H[k, m, m, a] - V_H[k, n, n, a]
-        delta_V = Vn[:, :, None, :] - Vn[:, None, :, :]  # (k, m, n, a)
-
-        Imn = cached_einsum('kmna,kmnb,knmc->kmnabc', delta_V, A_H, A_H)
-
-        self.Imn = Imn
-        self.ndim = 3
-
-    def trace_ln(self, ik, inn1, inn2):
-        return self.Imn[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
-
-
 class InjectionCurrent(DynamicCalculator):
 
     use_tetra_delta_12 = True
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        from ..formula.dynamic import InjectionCurrentFormula
         self.Formula = InjectionCurrentFormula
-        self.transformTR = transform_odd_trans_021
-        self.transformInv = transform_odd
         self.constant_factor = factors.factor_injection_current
 
     def factor_omega(self, E1, E2, tetra_delta_12=None):
