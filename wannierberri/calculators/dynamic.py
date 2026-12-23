@@ -456,6 +456,10 @@ class PertOpticalConductivity_fsurf1(_PertOpticalConductivity):
         f = self.FermiDirac(E1)
         return f * (1 - f) / self.kBT
 
+    def nonzero(self, E1, E2):
+        return self.eocc1max <= E1 <= self.eocc0min
+
+
 
 class PertOpticalConductivity_fsurf2(PertOpticalConductivity_fsurf1):
 
@@ -466,6 +470,9 @@ class PertOpticalConductivity_fsurf2(PertOpticalConductivity_fsurf1):
 
     def factor_Efermi(self, E1, E2):
         return -super().factor_Efermi(E2, E1)  # the derivative at E2, with a minus sign
+
+    def nonzero(self, E1, E2):
+        return self.eocc1max <= E2 <= self.eocc0min
 
 
 class PertOpticalConductivity_fsurf(MultitermCalculator):

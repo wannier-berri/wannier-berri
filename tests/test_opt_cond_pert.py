@@ -91,11 +91,10 @@ def test_opt_cond(plot, lam, system_type, system_Fe_gpaw_soc_z_R):
     point_group = system0.pointgroup
     print(f"Point group for system_type={system_type}: {point_group}")
     kwargs_calc = dict(omega=omega, Efermi=Efermi, smr_fixed_width=0.01, kBT=0.025)
-    kwargs_calc_pert = dict(kwargs_formula=dict(transformTR=transform_trans_odd, transformInv=transform_ident), **kwargs_calc)
     kwargs_run_0 = dict(fout_name=os.path.join(OUTPUT_DIR, "test_opt_cond_pert"), use_irred_kpt=symmetrize, symmetrize=symmetrize)
     kwargs_run_1 = dict(fout_name=os.path.join(OUTPUT_DIR, "test_opt_cond_pert"), use_irred_kpt=False, symmetrize=False)
     kwargs_calc = dict(omega=omega, Efermi=Efermi, smr_fixed_width=0.01, kBT=0.025)
-    kwargs_calc_pert = dict(kwargs_formula=dict(transformTR=transform_trans_odd, transformInv=transform_ident), **kwargs_calc)
+    kwargs_calc_pert = dict(**kwargs_calc)
     if system_type == "dftspin":
         kwargs_calc_pert["component_pert"] = "z"
         kwargs_calc_pert["transformTR"] = transform_trans_odd

@@ -35,14 +35,12 @@ class Formula_OptCond(Formula):
 
 class Formula_OptCond_dH(Formula):
 
-    def __init__(self, data_K, transformTR, transformInv, key="pertHam", **parameters):
+    def __init__(self, data_K, key="pertHam", **parameters):
         super().__init__(data_K, **parameters)
         A = data_K.get_A_H(external_terms=self.external_terms)
         self.AA = 1j * A[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :]
         self.dH = data_K.covariant(key)
         self.ndim = 2
-        self.transformTR = transformTR
-        self.transformInv = transformInv
 
     def trace_ln(self, ik, inn1, inn2):
         AA = self.AA[ik, inn1, :][:, inn2]
@@ -70,16 +68,14 @@ class Formula_OptCond_dHright(Formula_OptCond_dH):
 
 class Formula_OptCondPert(Formula_OptCond):
 
-    def __init__(self, data_K, transformTR, transformInv, key="pertHam", **parameters):
+    def __init__(self, data_K, key="pertHam", **parameters):
         super().__init__(data_K, **parameters)
         A = data_K.get_A_H(external_terms=self.external_terms)
         dA = data_K.get_pert_A_H(external_terms=self.external_terms, key=key)
         self.AA = 1j * A[:, :, :, :, None] * dA.swapaxes(1, 2)[:, :, :, None, :]
         self.AA += 1j * dA[:, :, :, :, None] * A.swapaxes(1, 2)[:, :, :, None, :]
         self.ndim = 2
-        self.transformTR = transformTR
-        self.transformInv = transformInv
-
+        
     def trace_ln(self, ik, inn1, inn2):
         return self.AA[ik, inn1].sum(axis=0)[inn2].sum(axis=0)
 
