@@ -1,5 +1,6 @@
 from scipy.constants import Boltzmann, elementary_charge
 import abc
+import warnings
 import numpy as np
 from typing import Union
 
@@ -30,6 +31,8 @@ class AbstractSmoother(abc.ABC):
     @abc.abstractmethod
     def __init__(self, E: np.ndarray, smear: numeric, maxdE: numeric):
         """initialize Smoother parameters"""
+        if smear <= 0:
+            raise ValueError(f"smearing should be positive, got {smear} eV. Use VoidSmoother for no smoothing.")
         self.smear = smear
         self.E = np.copy(E)
         self.maxdE = maxdE
@@ -38,6 +41,9 @@ class AbstractSmoother(abc.ABC):
         self.Emax = E[-1]
         self.NE1 = int(self.maxdE * self.smear / self.dE)
         self.NE = E.shape[0]
+        if self.NE1 == 0:
+            warnings.warn(f"{type(self).__name__}: smearing {smear:.3g} eV is too small for the energy step {self.dE:.3g} eV "
+                          f"(maxdE * smear < dE), the data will not be smoothed.")
         self.smt = self._broaden(np.arange(-self.NE1, self.NE1 + 1) * self.dE) * self.dE
 
     @abc.abstractmethod
@@ -79,9 +85,10 @@ class FermiDiracSmoother(AbstractSmoother):
     E : 1D array
         The energies on which the data are calculated at.
     T_Kelvin : float
-        Temperature in Kelvin. Transformed into self.smear, which is in eV.
-    maxdE : flaot
-        Determines the width of the convoluting function as (-T * maxdE, T * maxdE)
+        Temperature in Kelvin. Transformed into self.smear = k_B * T, which is in eV. Should be positive.
+    maxdE : float
+        Determines the width of the convoluting function as (-smear * maxdE, smear * maxdE).
+        If it is narrower than the energy step, the data are returned unsmoothed (with a warning).
     """
     _params = ['smear', 'E', 'maxdE', 'NE1']
 
@@ -105,9 +112,10 @@ class GaussianSmoother(AbstractSmoother):
     E : 1D array
         The energies on which the data are calculated at.
     smear : float
-        Smearing parameter in eV.
+        Smearing parameter in eV. Should be positive.
     maxdE : int
-        Determines the width of the convoluting function as (-smear * maxdE, smear * maxdE)
+        Determines the width of the convoluting function as (-smear * maxdE, smear * maxdE).
+        If it is narrower than the energy step, the data are returned unsmoothed (with a warning).
     """
     _params = ['smear', 'E', 'maxdE', 'NE1']
 

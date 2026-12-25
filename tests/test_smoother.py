@@ -1,5 +1,7 @@
 """Test the Smoother classes"""
 
+import warnings
+
 import numpy as np
 import pytest
 from pytest import approx
@@ -57,3 +59,23 @@ def test_smoother():
     assert get_smoother(e, 0.2, "Gaussian") != GaussianSmoother(e, 0.1)
     assert get_smoother(e + 0.1, 0.2, "Gaussian") != GaussianSmoother(e, 0.1)
     assert get_smoother(e, 0.1, "Gaussian") != FermiDiracSmoother(e, 0.1)
+
+
+@pytest.mark.parametrize("smoother", [FermiDiracSmoother, GaussianSmoother])
+def test_smoother_needs_positive_smear(smoother):
+    energy = np.linspace(-1, 1, 101)
+    for smear in (0, -1.0):
+        with pytest.raises(ValueError, match="should be positive"):
+            smoother(energy, smear)
+
+
+def test_smoother_warns_when_the_grid_is_too_coarse():
+    energy = np.linspace(-1, 1, 201)  # step 0.01 eV
+    data = np.random.rand(201)
+    for smoother, smear in [(FermiDiracSmoother, 10), (GaussianSmoother, 0.001)]:
+        with pytest.warns(UserWarning, match="will not be smoothed"):
+            coarse = smoother(energy, smear)
+        assert np.allclose(coarse(data), data)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        GaussianSmoother(energy, 0.1)
