@@ -8,8 +8,11 @@ import numpy as np
 from wannierberri.grid.grid_tetra import GridTetra
 from wannierberri.grid.simplex import (weights_simplex_unsorted, PRINCIPAL_FAR,
                                        _add_principal_3d, _mean_tlog, _mean_log_triangle_close,
-                                       weights_simplex_sorted, _add_principal_2d, _mean_log, occupied_triangles)
+                                       weights_simplex_sorted, _add_principal_2d, _mean_log, occupied_triangles,
+                                       _add_principal_1d, occupied_segments)
 from wannierberri.grid.simplex_weights import SimplexWeights
+from wannierberri.fourier.rvectors import Rvectors
+from wannierberri.system.system_R import System_R
 from scipy.integrate import quad
 from wannierberri.grid import Grid
 from wannierberri.data_K import get_data_k_class_from_system
@@ -1051,3 +1054,204 @@ def test_triangle_weights_kramers_kronig(kind):
                 kernel = np.log(np.abs((edges[1:] - w) / (edges[:-1] - w)))
             kernel[~np.isfinite(kernel)] = 0
             np.testing.assert_allclose(values, delta @ kernel, rtol=1e-3, atol=1e-4)
+
+
+#############################################################################################################################
+# 1D: segments
+
+def weights_segment_reactive(omega, E, function=_add_principal_1d):
+    res = np.zeros(len(omega))
+    function(res, np.asarray(omega, dtype=float), np.asarray(E))
+    return res
+
+
+@pytest.mark.parametrize("w", [-1.0, 0.25, 0.5, 0.999, 1.5, 3.0])
+@pytest.mark.parametrize("shift, scale", [(0., 1.), (-3.7, 0.25), (100., 1e-6)])
+def test_principal_values_1d(w, shift, scale):
+    """the principal part over a segment: P int_0^1 dx / (x - w) = log|(1 - w) / w| for the values 0 and 1 (in any
+    order, also given as integers), 1 / (e - w) for equal values e, and zero for equal values equal to w; shifted and
+    scaled values and frequencies give the result divided by the scale"""
+    for function in (_add_principal_1d, _add_principal_1d.py_func):
+        for e, expected in (([0.0, 1.0], np.log(np.abs((1 - w) / w))), ([1.0, 0.0], np.log(np.abs((1 - w) / w))),
+                            ([7.0, 7.0], 1 / (7 - w)), ([w, w], 0.0)):
+            value = weights_segment_reactive([shift + scale * w], shift + scale * np.array(e), function)[0]
+            # the distance of omega from the nearer value is rounded as much as the shifted values and omega are
+            rounding = 4e-16 * abs(shift) / (scale * min(abs(w), abs(1 - w)))
+            assert value == pytest.approx(expected / scale, rel=1e-13 + rounding), f"values {e}"
+        if shift == 0 and scale == 1:
+            assert weights_segment_reactive([w], np.array([1, 0]), function)[0] == \
+                pytest.approx(np.log(np.abs((1 - w) / w)), rel=1e-13)
+
+
+@pytest.mark.parametrize("dE", [[0.3, -1.2], [0.0, 1e-6], [1.0, 1.0 + 1e-9], [5.0, 5.0 + 3e-7], [1e6, 1e6 + 1e-3],
+                                [-2.0, -2.0], [0.0, 5e-324]])
+def test_principal_values_1d_clusters(dE):
+    """nearly equal values, also far from zero, with omega far from them, within them and next to them: the first
+    divided difference of log|t| at t = dE - omega in 80-digit decimal arithmetic, with the rounded distance of
+    omega from the nearer value outside the segment (from both values inside it) and the exact spread of the values"""
+    values = np.sort(np.array(dE))
+    spread = decimal.Decimal(values[1]) - decimal.Decimal(values[0])
+    omega = np.concatenate([np.linspace(values[0] - 1, values[1] + 1, 23) + 0.0123,
+                            [v + s * d for v in values for d in (1e-3, 1e-7, 1e-10) for s in (-1, 1)],
+                            [values.mean(), values[0] + 0.3 * (values[1] - values[0]), values[0] - 1e3, values[1] + 1e8]])
+    omega = omega[(omega != values[0]) & (omega != values[1])]
+    for function in (_add_principal_1d, _add_principal_1d.py_func):
+        for w, value in zip(omega, weights_segment_reactive(omega, dE, function)):
+            t0, t1 = (decimal.Decimal(float(v - w)) for v in values)
+            with decimal.localcontext() as context:
+                context.prec = 80
+                if spread == 0:
+                    expected = 1 / t0
+                elif t0 > 0:
+                    expected = (1 + spread / t0).ln() / spread
+                elif t1 < 0:
+                    expected = -(1 - spread / t1).ln() / spread
+                else:
+                    expected = (t1.ln() - (-t0).ln()) / spread
+            assert value == pytest.approx(float(expected), rel=1e-13, abs=1e-13 * abs(float(1 / spread)) if spread else 0), \
+                f"omega={w}"
+
+
+def test_principal_values_1d_at_end():
+    """the density jumps at both ends of a segment, where the principal part diverges logarithmically: exactly
+    there, the distance is 2.2e-16 times the magnitude of the values and their spread, so that the value is finite, of
+    the sign and (above) the size of the values next to it"""
+    e = np.array([0.0, 1.0])
+    for function in (_add_principal_1d, _add_principal_1d.py_func):
+        at_end = weights_segment_reactive(e, e, function)
+        np.testing.assert_allclose(at_end, [-np.log(2 * 2.2e-16), np.log(2 * 2.2e-16)], rtol=1e-14)
+        for end, value in zip(e, at_end):
+            near = weights_segment_reactive(end + np.array([-1e-12, 1e-12]), e, function)
+            assert np.all(np.sign(near) == np.sign(value))
+            assert np.all(np.abs(near) < abs(value)) and np.all(abs(value) < 2 * np.abs(near))
+    np.testing.assert_allclose(weights_segment_reactive([1e3], 1e3 + e), np.log(1 / (2.2e-16 * 1002)), rtol=1e-14)
+
+
+@pytest.mark.parametrize("energies", [[0.3, -1.2], [-1.2, 0.3], [2.0, 2.0 + 1e-9], [1.0, 1.0]])
+def test_occupied_segments(energies):
+    """the part of a segment below the Fermi level: its length is the occupation of `weights_simplex_unsorted`, the
+    values at its ends are below the Fermi level, and the integrals of the barycentric coordinates over it are those
+    over the region below the Fermi level (x - x^2 / 2 and x^2 / 2 for the fraction x, for the ends with the lower
+    and the higher value); a flat band at the Fermi level is occupied"""
+    energies = np.array(energies)
+    low = np.argmin(energies)
+    for efermi in np.concatenate([np.linspace(-2, 3, 51), energies, [energies.mean()]]):
+        for function in (occupied_segments, occupied_segments.py_func):
+            bary, length = function(energies, efermi)
+            assert bary.shape == (3, 2, 2) and length.shape == (3,) and np.all(length[1:] == 0)
+            if np.all(energies == efermi):
+                assert length[0] == 1
+                continue
+            x = weights_simplex_unsorted(np.array([efermi]), energies, 0)[0]
+            assert length[0] == pytest.approx(x, abs=1e-15)
+            moment = length[0] * bary[0].mean(axis=0)
+            assert moment[low] == pytest.approx(x - x ** 2 / 2, abs=1e-15)
+            assert moment[1 - low] == pytest.approx(x ** 2 / 2, abs=1e-15)
+            if length[0] > 0:
+                assert np.all(bary[0] @ energies <= efermi + 1e-12)
+                np.testing.assert_allclose(bary[0].sum(axis=1), 1, rtol=0, atol=1e-14)
+
+
+def test_segment_weights():
+    """the weights of the segment around a k-point are the averages over its two halves, from the k-point to each
+    end: the occupation of a band between 0 at one end, 1 at the k-point and 3 at the other end, and its density"""
+    weights = SimplexWeights(eCenter=np.array([[1.0]]), eCorners=np.array([[[0.0], [3.0]]]), kind="halves", dim=1)
+    efermi = np.array([-0.5, 0.5, 1.0, 2.0, 3.5])
+    for der, expected in ((0, [0, 0.25, 0.5, 0.75, 1]), (1, [0, 0.5, (0.5 + 0.25) / 2, 0.25, 0])):
+        result = weights.weights_all_band_groups(efermi, der=der)[0]
+        np.testing.assert_allclose(result[(0, 1)], expected, rtol=0, atol=1e-15)
+    with pytest.raises(ValueError):
+        SimplexWeights(eCenter=np.array([[1.0]]), eCorners=np.array([[[0.0], [3.0]]]), kind="0011", dim=1)
+
+
+def test_segment_weights_kramers_kronig():
+    """for segments: the reactive weights are the principal-value integrals of the delta weights over the frequency,
+    for pairs of band groups (as in test_dynamic_weights_kramers_kronig)"""
+    rng = np.random.default_rng(3)
+    nk, nb = 2, 4
+    eCenter = rng.random((nk, nb)) * 2
+    eCorners = rng.random((nk, 2, nb)) * 2
+    segments = SimplexWeights(eCenter=eCenter, eCorners=eCorners, kind="halves", dim=1)
+    pairs = [((0, 1), (2, 3)), ((2, 4), (0, 2)), ((1, 2), (3, 4))]
+    edges = np.linspace(-3, 3, 60001)
+    omega = np.array([-2.5, -1.0033, -0.31, 0.0, 0.47, 1.2007, 2.6]) + (edges[1] - edges[0]) / 2  # middles of intervals
+    for ik in range(nk):
+        delta = segments.dynamic_weights(ik, pairs, (edges[1:] + edges[:-1]) / 2, edges=edges, type="delta")
+        reactive = segments.dynamic_weights(ik, pairs, omega, type="reactive")
+        assert np.abs(reactive).max() > 0
+        np.testing.assert_allclose(delta.sum(axis=1) * (edges[1] - edges[0]), 1, rtol=0, atol=1e-10)
+        for w, values in zip(omega, reactive.T):
+            with np.errstate(divide="ignore"):
+                kernel = np.log(np.abs((edges[1:] - w) / (edges[:-1] - w)))
+            kernel[~np.isfinite(kernel)] = 0
+            np.testing.assert_allclose(values, delta @ kernel, rtol=1e-3, atol=1e-4)
+
+
+def chain_1d():
+    """a chain along the first lattice vector with the bands -2 cos(k) and 5 - 0.6 cos(k), k = 0 ... 2 pi"""
+    lattice = np.diag([1.0, 10.0, 10.0])
+    H = np.zeros((3, 2, 2), dtype=complex)
+    H[0] = np.diag([0.0, 5.0])
+    H[1] = H[2] = np.diag([-1.0, -0.3])
+    system = System_R(force_internal_terms_only=True, silent=True, periodic=(True, False, False))
+    system.real_lattice = lattice
+    system.num_wann = 2
+    system.set_R_mat("Ham", H)
+    system.set_wannier_centers(wannier_centers_red=np.zeros((2, 3)))
+    system.rvec = Rvectors(lattice=lattice, iRvec=np.array([(0, 0, 0), (1, 0, 0), (-1, 0, 0)]),
+                           shifts_left_red=system.wannier_centers_red)
+    system.do_at_end_of_init()
+    return system
+
+
+def run_chain_1d(system, nk, calculators):
+    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+        result = run(system=system, grid=Grid(system, NKdiv=1, NKFFT=[nk, 1, 1]), calculators=calculators,
+                     fout_name=os.path.join(tmp, "x"), parallel=False, use_irred_kpt=False, symmetrize=False)
+    return {key: result.results[key].data for key in calculators}
+
+
+def test_tetra_1D():
+    """1D: the number of states of a chain below the Fermi level, with the segments: against arccos(-E / 2) / pi and
+    arccos(-(E - 5) / 0.6) / pi for its two bands. The error decreases as the square of the number of k-points, and is
+    much smaller than with the occupations at the k-points"""
+    from wannierberri.calculators.static import CumDOS
+    system = chain_1d()
+    efermi = np.linspace(-2.5, 6, 341)
+    exact = (np.arccos(np.clip(-efermi / 2, -1, 1)) + np.arccos(np.clip(-(efermi - 5) / 0.6, -1, 1))) / np.pi
+    error = {}
+    for nk in 20, 40:
+        result = run_chain_1d(system, nk, {"segments": CumDOS(Efermi=efermi, tetra=True),
+                                           "k": CumDOS(Efermi=efermi, tetra=False)})
+        error[nk] = {key: np.abs(data - exact).max() for key, data in result.items()}
+    assert error[40]["segments"] < 1e-3
+    assert error[40]["segments"] < 0.3 * error[20]["segments"]
+    assert error[40]["segments"] < 0.1 * error[40]["k"]
+
+
+def test_segment_occupation_metal_jdos():
+    """1D: JDOS of a chain with the Fermi level in the lower band, with the segments (averages over the intervals of
+    the frequency), against a histogram of the band gaps weighted by the occupations on a fine grid: closer with the
+    occupations within the segments than with those at the k-points, and both much closer than without the segments"""
+    from wannierberri.calculators.dynamic import JDOS
+    system = chain_1d()
+    efermi = 1.0
+    omega = np.linspace(3, 7.5, 181)
+    domega = omega[1] - omega[0]
+    k = (np.arange(400000) + 0.5) / 400000 * 2 * np.pi
+    E = np.array([-2 * np.cos(k), 5 - 0.6 * np.cos(k)])
+    occupation = (E[0] < efermi).astype(float) - (E[1] < efermi)
+    edges = np.concatenate([omega - domega / 2, [omega[-1] + domega / 2]])
+    reference = np.histogram(E[1] - E[0], bins=edges, weights=occupation)[0] / len(k) / domega / system.cell_volume
+    kwargs = dict(Efermi=[efermi], omega=omega)
+    result = run_chain_1d(system, 40, {"k": JDOS(**kwargs),
+                                       "segments": JDOS(tetra_delta=True, tetra_delta_average=True, **kwargs),
+                                       "occupation": JDOS(tetra_delta=True, tetra_delta_average=True,
+                                                          tetra_occupation=True, **kwargs)})
+
+    def error(key):
+        return np.abs(result[key].reshape(-1) - reference).sum() / np.abs(reference).sum()
+
+    assert error("occupation") < 0.015
+    assert error("occupation") < 0.6 * error("segments")
+    assert error("segments") < 0.2 * error("k")

@@ -107,7 +107,7 @@ def weights_simplex_sorted(efall, e, der=0):
 
 @njit
 def weights_simplex_unsorted(efall, dE, der):
-    """`weights_simplex` for a triangle or tetrahedron, with the values dE at its corners (in any order)"""
+    """`weights_simplex` for a segment, triangle or tetrahedron, with the values dE at its corners (in any order)"""
     return weights_simplex_sorted(efall, np.sort(dE.astype(np.float64)), der)
 
 
@@ -121,6 +121,44 @@ def weights_simplex_unsorted(efall, dE, der):
 # the values to the distance of omega from their mean where it is used (the terms decrease by at least 3/4 of it)
 PRINCIPAL_ORDER = 16
 PRINCIPAL_FAR = 4
+
+
+#### 1D case
+
+@njit
+def _add_principal_1d(res, omega, e, weight=1.):
+    """add weight times the average of P 1/(dE - omega) over a segment, with the values e of dE at its ends, to
+    res, at each of the given values of omega
+
+    The average is the first divided difference of log|t| at the values t = e - omega, (log|t1| - log|t0|) / (t1 - t0)
+    (1 / t0 for equal values, and zero if they are equal to omega). For omega outside the segment it is
+    log(1 + x) / (x s), with s the distance of omega from the nearer end and x the spread of the values over s, so
+    that it has no cancellation for a small spread, also far from zero. The density of the values jumps at both ends,
+    so that the principal part diverges logarithmically as omega approaches an end; exactly at an end, the distance is
+    taken as 2.2e-16 (the machine epsilon) times the magnitude of the values and their spread, as for two equal
+    values of a triangle (`_add_principal_2d`)."""
+    values = np.sort(np.asarray(e, dtype=np.float64))
+    spread = values[1] - values[0]
+    at_zero = 2.2e-16 * (spread + max(abs(values[0]), abs(values[1])))
+    for i in range(omega.shape[0]):
+        t0 = values[0] - omega[i]
+        t1 = values[1] - omega[i]
+        if t0 > 0 or t1 < 0:  # omega outside the segment
+            if t0 > 0:
+                near, far, sign = t0, t1, 1.
+            else:
+                near, far, sign = -t1, -t0, -1.
+            x = spread / near
+            if x == 0:  # equal values, or a spread that does not change the result
+                res[i] += weight * sign / near
+            elif x < 1:
+                res[i] += weight * sign * np.log1p(x) / x / near
+            else:
+                res[i] += weight * sign * (np.log(far) - np.log(near)) / spread
+        elif spread > 0:  # omega within the segment or at an end (with equal values equal to omega: zero)
+            lower = -t0 if t0 != 0 else at_zero
+            upper = t1 if t1 != 0 else at_zero
+            res[i] += weight * (np.log(upper) - np.log(lower)) / spread
 
 
 #### 2D case
@@ -331,7 +369,7 @@ def _add_principal_3d(res, omega, e, weight=1.):
             res[i] += weight * 3 * (upper - lower) / spread
 
 
-####### wrapper for D=3 and D=2 cases
+####### wrapper for D=3, D=2 and D=1 cases
 
 @njit
 def _add_principal(res, omega, dE, weight=1):
@@ -339,6 +377,8 @@ def _add_principal(res, omega, dE, weight=1):
         _add_principal_3d(res, omega, e=dE, weight=weight)
     elif dE.shape[0] == 3:
         _add_principal_2d(res, omega, e=dE, weight=weight)
+    elif dE.shape[0] == 2:
+        _add_principal_1d(res, omega, e=dE, weight=weight)
     else:
         raise NotImplementedError(f"dim={dE.shape[0] - 1} not supported")
 
@@ -348,7 +388,7 @@ def _add_principal(res, omega, dE, weight=1):
 
 ############################################################################################################################################################################################
 
-##### Fractions of occupied simplexes (tetrahedra or triangles)
+##### Fractions of occupied simplexes (tetrahedra, triangles or segments)
 
 ##### 3D case
 
@@ -437,7 +477,33 @@ def occupied_triangles(occupied, efermi):
     return bary, area
 
 
-####  Wrapper for D=3 and D=2 cases
+##### 1D case
+
+@njit
+def occupied_segments(occupied, efermi):
+    """the part of a segment where a linear function is below efermi (one segment)
+
+    occupied : the values at the 2 ends. Returns (bary, length): bary is an array (3, 2, 2), the barycentric
+    coordinates of the ends of the segment (rows), and length (3,) its length as a fraction of the whole (zero for
+    the unused ones; 3 as for `occupied_tetrahedra`)"""
+    order = np.argsort(occupied)
+    a = occupied[order]
+    corner = np.zeros((2, 2))
+    for k in range(2):
+        corner[k, order[k]] = 1.
+    bary = np.zeros((3, 2, 2))
+    length = np.zeros(3)
+    if efermi >= a[1]:  # also a flat band at the Fermi level, as with the occupations at kBT = 0 (E <= mu)
+        bary[0] = np.eye(2)
+        length[0] = 1.
+    elif efermi > a[0]:
+        t = (efermi - a[0]) / (a[1] - a[0])
+        bary[0, 0], bary[0, 1] = corner[0], (1 - t) * corner[0] + t * corner[1]
+        length[0] = t
+    return bary, length
+
+
+####  Wrapper for D=3, D=2 and D=1 cases
 
 @njit
 def occupied_simplexes(occupied, efermi):  # I know that the correct form is 'simplices', but i want it to found by "grep simplex"
@@ -445,6 +511,10 @@ def occupied_simplexes(occupied, efermi):  # I know that the correct form is 'si
         return occupied_tetrahedra(occupied, efermi)
     elif occupied.shape[0] == 3:
         return occupied_triangles(occupied, efermi)
+    elif occupied.shape[0] == 2:
+        return occupied_segments(occupied, efermi)
+    else:
+        raise NotImplementedError(f"dim={occupied.shape[0] - 1} not supported")
 
 
 ##### end of fractions of occupied simplexes
