@@ -180,6 +180,13 @@ class SimplexWeights(abc.ABC):
         if kind == "single":
             assert eCorners.shape == (self.nk, dim + 1, self.nb), f"eCorners shape mismatch: {eCorners.shape} != {(self.nk, 4, self.nb)}"
             self.all_tetrahedra_vertices = [eCorners.copy()]
+        elif dim == 1:
+            if kind == "halves":
+                # the two halves of the segment around the k-point, each from the k-point to one end
+                assert eCorners.shape == (self.nk, 2, self.nb), f"eCorners shape mismatch: {eCorners.shape} != {(self.nk, 2, self.nb)}"
+                self.all_tetrahedra_vertices = [np.array([eCenter, eCorners[:, i]]).swapaxes(0, 1) for i in (0, 1)]
+            else:
+                raise ValueError(f"Unknown kind of segments: {kind}")
         elif dim == 2:
             if kind == "0011":
                 assert eCorners.shape == (self.nk, 2, 2, self.nb), f"eCorners shape mismatch: {eCorners.shape} != {(self.nk, 2, 2, 2, self.nb)}"

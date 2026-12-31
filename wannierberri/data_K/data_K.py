@@ -196,6 +196,10 @@ class Data_K(System, abc.ABC):
             else:
                 kind = "0011"
             return SimplexWeights(eCenter=self.E_K, eCorners=self.E_K_corners_parallel(), kind=kind, dim=2)
+        elif self.ndim == 1:
+            return SimplexWeights(eCenter=self.E_K, eCorners=self.E_K_corners_parallel(), kind="halves", dim=1)
+        else:
+            raise NotImplementedError(f"the tetrahedron method is not implemented for {self.ndim} periodic directions")
 
 
 
